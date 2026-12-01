@@ -314,3 +314,49 @@ body {
   color: var(--gold);
   font-weight: 600;
 }
+
+.walk-tag {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #1b1a17;
+  background: rgba(242, 196, 92, 0.92);
+  padding: 3px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  transition: transform 0.15s;
+}
+.walk-tag.is-hover {
+  transform: scale(1.12);
+}
+.walk-go {
+  font-size: 12px;
+  color: #fff;
+  background: rgba(20, 20, 24, 0.65);
+  border: 1px solid rgba(242, 196, 92, 0.6);
+  padding: 4px 12px;
+  border-radius: 999px;
+  backdrop-filter: blur(6px);
+}
+.walk-go:hover {
+  background: var(--gold);
+  color: #111;
+}
+.walk-pad {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  color: #fff;
+  background: rgba(15, 15, 18, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(6px);
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+}
+.walk-pad.is-on,
+.walk-pad:active {
+  background: var(--gold);
+  color: #111;
+}
