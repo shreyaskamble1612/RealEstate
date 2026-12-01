@@ -1,0 +1,155 @@
+"use client";
+import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { boxGeo } from "../materials";
+import { woodTex, fabricTex, marbleTex, graniteTex, tileTex, laminateTex, screenTex, artTex, rugTex, carpetTex } from "./textures";
+import { leafCard, frondCard } from "../world/maps";
+
+export type V3 = [number, number, number];
+
+/* ------------------------------------------------------------------ materials (cached) */
+const mats = new Map<string, THREE.Material>();
+function cached<T extends THREE.Material>(key: string, make: () => T): T {
+  let m = mats.get(key) as T | undefined;
+  if (!m) {
+    m = make();
+    mats.set(key, m);
+  }
+  return m;
+}
+const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o);
+
+export const M = {
+  wood: (c = "#8a6243") => cached(`wood${c}`, () => std({ map: woodTex(c), roughness: 0.55 })),
+  fabric: (c = "#8b8f94") => cached(`fab${c}`, () => std({ map: fabricTex(c), roughness: 0.95 })),
+  lam: (c = "#e9e4da") => cached(`lam${c}`, () => std({ map: laminateTex(c), roughness: 0.45 })),
+  marble: () => cached("marble", () => std({ map: marbleTex(), roughness: 0.18 })),
+  granite: () => cached("granite", () => std({ map: graniteTex(), roughness: 0.25, metalness: 0.1 })),
+  plain: (c: string, rough = 0.7, metal = 0) => cached(`pl${c}${rough}${metal}`, () => std({ color: c, roughness: rough, metalness: metal })),
+  steel: () => cached("steel", () => std({ color: "#c4c8cc", roughness: 0.32, metalness: 0.9 })),
+  chrome: () => cached("chrome", () => std({ color: "#eef0f2", roughness: 0.12, metalness: 1 })),
+  blackMetal: () => cached("bmetal", () => std({ color: "#232326", roughness: 0.45, metalness: 0.6 })),
+  blackGlass: () => cached("bglass", () => std({ color: "#0b0c0e", roughness: 0.12, metalness: 0.3 })),
+  ceramic: () => cached("ceramic", () => std({ color: "#f6f5f1", roughness: 0.18 })),
+  terracotta: () => cached("terra", () => std({ color: "#a65a3a", roughness: 0.85 })),
+  soil: () => cached("soil", () => std({ color: "#3b2a1e", roughness: 1 })),
+  mirror: () => cached("mirror", () => std({ color: "#cfd8dc", roughness: 0.03, metalness: 1 })),
+  glass: () =>
+    cached("glass", () => new THREE.MeshPhysicalMaterial({ color: "#d6e6ee", roughness: 0.04, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide })),
+  lamp: (night: boolean, c = "#fff1d0") => cached(`lamp${c}${night}`, () => std({ color: c, emissive: c, emissiveIntensity: night ? 2.4 : 0.5, roughness: 0.6 })),
+  shade: (night: boolean) => cached(`shade${night}`, () => std({ color: "#efe6d6", emissive: "#ffd9a0", emissiveIntensity: night ? 1.2 : 0.12, roughness: 0.9, side: THREE.DoubleSide })),
+  screen: (v: number, night: boolean) => cached(`scr${v}${night}`, () => std({ color: "#000", emissive: "#fff", emissiveMap: screenTex(v), emissiveIntensity: night ? 1.1 : 0.85, roughness: 0.2 })),
+  art: (v: number) => cached(`art${v}`, () => std({ map: artTex(v), roughness: 0.85 })),
+  rug: (v: number) => cached(`rug${v}`, () => std({ map: rugTex(v), roughness: 1 })),
+  leaves: (v = 2) => cached(`leaf${v}`, () => std({ map: leafCard(v), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.75 })),
+  frond: () => cached("frond", () => std({ map: frondCard(), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.75 })),
+};
+
+/** a texture-mapped material whose texture repeats every `tile` metres over a w×h face */
+export function tiled(kind: "wood-floor" | "vitrified" | "bath-floor" | "bath-wall" | "kitchen-wall" | "balcony" | "carpet" | "office-floor", w: number, h: number) {
+  const key = `${kind}|${w.toFixed(2)}|${h.toFixed(2)}`;
+  return cached(key, () => {
+    const spec: Record<string, { tex: () => THREE.Texture; tile: number; rough: number }> = {
+      "wood-floor": { tex: () => woodTex("#a77b52", true), tile: 1.6, rough: 0.45 },
+      vitrified: { tex: () => marbleTex("#ebe4d8", "rgba(150,135,115,0.3)", 2), tile: 1.6, rough: 0.12 },
+      "bath-floor": { tex: () => tileTex("#b9bcbc", 6), tile: 1.2, rough: 0.6 },
+      "bath-wall": { tex: () => tileTex("#e7e2d8", 4, "rgba(170,165,155,0.8)", true), tile: 1.2, rough: 0.2 },
+      "kitchen-wall": { tex: () => tileTex("#d9cdb7", 8, "rgba(140,130,120,0.8)", true), tile: 0.8, rough: 0.2 },
+      balcony: { tex: () => tileTex("#a8674a", 4, "rgba(80,60,50,0.7)"), tile: 1.2, rough: 0.8 },
+      carpet: { tex: () => carpetTex("#5d6670"), tile: 2, rough: 1 },
+      "office-floor": { tex: () => marbleTex("#d9d6d0", "rgba(120,120,120,0.25)", 2), tile: 1.2, rough: 0.2 },
+    };
+    const s = spec[kind];
+    const t = s.tex().clone();
+    t.repeat.set(Math.max(1, w / s.tile), Math.max(1, h / s.tile));
+    t.needsUpdate = true;
+    return std({ map: t, roughness: s.rough });
+  });
+}
+
+/* ------------------------------------------------------------------ geometry (cached) */
+const geos = new Map<string, THREE.BufferGeometry>();
+function geo(key: string, make: () => THREE.BufferGeometry) {
+  let g = geos.get(key);
+  if (!g) {
+    g = make();
+    geos.set(key, g);
+  }
+  return g;
+}
+
+const f = (n: number) => n.toFixed(3);
+
+/** box; with `r` it gets rounded edges (cushions, mattresses, appliances) */
+export function B({ p, s, m, r = 0, rot }: { p: V3; s: V3; m: THREE.Material; r?: number; rot?: V3 }) {
+  if (!r) return <mesh geometry={boxGeo} material={m} position={p} scale={s} rotation={rot} />;
+  const rr = Math.min(r, Math.min(...s) / 2 - 0.001);
+  const g = geo(`rb${f(s[0])}${f(s[1])}${f(s[2])}${f(rr)}`, () => new RoundedBoxGeometry(s[0], s[1], s[2], 3, rr));
+  return <mesh geometry={g} material={m} position={p} rotation={rot} />;
+}
+
+export function Cy({ p, rt, rb, h, m, seg = 24, rot, open = false }: { p: V3; rt: number; rb?: number; h: number; m: THREE.Material; seg?: number; rot?: V3; open?: boolean }) {
+  const b = rb ?? rt;
+  const g = geo(`cy${f(rt)}${f(b)}${f(h)}${seg}${open}`, () => new THREE.CylinderGeometry(rt, b, h, seg, 1, open));
+  return <mesh geometry={g} material={m} position={p} rotation={rot} />;
+}
+
+export function Sp({ p, r, m, s }: { p: V3; r: number; m: THREE.Material; s?: V3 }) {
+  const g = geo(`sp${f(r)}`, () => new THREE.SphereGeometry(r, 18, 12));
+  return <mesh geometry={g} material={m} position={p} scale={s} />;
+}
+
+export function Tor({ p, R, t, m, rot, arc = Math.PI * 2 }: { p: V3; R: number; t: number; m: THREE.Material; rot?: V3; arc?: number }) {
+  const g = geo(`to${f(R)}${f(t)}${f(arc)}`, () => new THREE.TorusGeometry(R, t, 10, 28, arc));
+  return <mesh geometry={g} material={m} position={p} rotation={rot} />;
+}
+
+export function Plane({ p, w, h, m, rot }: { p: V3; w: number; h: number; m: THREE.Material; rot?: V3 }) {
+  const g = geo(`pl${f(w)}${f(h)}`, () => new THREE.PlaneGeometry(w, h));
+  return <mesh geometry={g} material={m} position={p} rotation={rot} />;
+}
+
+/** gathered curtain: a sine-folded plane */
+export function curtainGeo(w: number, h: number) {
+  return geo(`cur${f(w)}${f(h)}`, () => {
+    const g = new THREE.PlaneGeometry(w, h, 24, 1);
+    const p = g.getAttribute("position");
+    for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin((p.getX(i) / w) * Math.PI * 10) * 0.045);
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
+/** an areca-palm frond strip (unit length, droops at the tip) */
+export function frondGeo(L: number) {
+  return geo(`frond${f(L)}`, () => {
+    const SEG = 8, W = L * 0.28;
+    const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+    for (let i = 0; i <= SEG; i++) {
+      const t = i / SEG;
+      const x = L * t * 0.85, y = L * (0.9 * t - 0.75 * t * t);
+      const w = (W / 2) * Math.sin(Math.PI * Math.min(1, t * 1.05 + 0.05));
+      pos.push(x, y, -w, x, y, w);
+      uv.push(t, 0, t, 1);
+      if (i < SEG) {
+        const a = i * 2;
+        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
+/** group helper: place a piece at (x, z) with rotation ry */
+export function At({ x, z, y = 0, ry = 0, children }: { x: number; z: number; y?: number; ry?: number; children: React.ReactNode }) {
+  return (
+    <group position={[x, y, z]} rotation={[0, ry, 0]}>
+      {children}
+    </group>
+  );
+}

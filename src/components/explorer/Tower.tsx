@@ -444,7 +444,7 @@ function FloorPlate({ t, f, night, showLabels, activePos }: { t: TowerT; f: numb
         const furnished = level === "floor" || active;
         return (
           <group key={u.id}>
-            <UnitInterior unit={u} furnished={furnished} ceiling={isWalk && active} night={night} highlightRoom={active && level === "unit" && view === "dollhouse" ? roomId : null} />
+            <UnitInterior unit={u} furnished={furnished} detail={active || !u.type.commercial} ceiling={isWalk && active} night={night} highlightRoom={active && level === "unit" && view === "dollhouse" ? roomId : null} />
             {level === "floor" && (
               <group position={[t.x + o.x, y, t.z + o.z]} rotation={[0, o.rot, 0]}>
                 <mesh

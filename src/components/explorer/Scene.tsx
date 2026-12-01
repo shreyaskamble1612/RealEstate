@@ -1,7 +1,9 @@
 "use client";
 import { useEffect, useRef } from "react";
-import { Canvas } from "@react-three/fiber";
-import { CameraControls, Sky, Stars, AdaptiveDpr } from "@react-three/drei";
+import * as THREE from "three";
+import { Canvas, useThree, useFrame } from "@react-three/fiber";
+import { realBearingOfModelDir, toReal } from "./world/geo";
+import { CameraControls, Sky, Stars, AdaptiveDpr, Environment } from "@react-three/drei";
 import { TOWERS, getUnit, towerHeight, floorBaseY, unitToWorld, plateSize } from "@/data/project";
 import { useExplorer } from "./store";
 import { Tower } from "./Tower";
@@ -9,9 +11,9 @@ import { Site } from "./Site";
 import { livingRoom, mainBalcony, roomCenter } from "./layout";
 
 const SUN = {
-  day: { pos: [180, 260, 140] as [number, number, number], intensity: 2.6, ambient: 0.55, hemi: 0.6 },
-  sunset: { pos: [-400, 60, 120] as [number, number, number], intensity: 1.9, ambient: 0.4, hemi: 0.45 },
-  night: { pos: [-100, 200, -200] as [number, number, number], intensity: 0.25, ambient: 0.18, hemi: 0.15 },
+  day: { pos: [180, 260, 140] as [number, number, number], intensity: 2.6, ambient: 0.12, hemi: 0.3, env: 0.55 },
+  sunset: { pos: [-400, 60, 120] as [number, number, number], intensity: 2.1, ambient: 0.14, hemi: 0.3, env: 0.6 },
+  night: { pos: [-100, 200, -200] as [number, number, number], intensity: 0.25, ambient: 0.16, hemi: 0.15, env: 0.08 },
 };
 
 export const PRESETS: Record<string, { pos: [number, number, number]; target: [number, number, number] }> = {
@@ -23,9 +25,39 @@ export const PRESETS: Record<string, { pos: [number, number, number]; target: [n
   clubhouse: { pos: [40, 4, 46], target: [40, 5, 14] },
 };
 
+/** publishes the camera's real-world compass heading & position for the compass HUD */
+function HeadingTracker() {
+  const camera = useThree((s) => s.camera);
+  const dir = useRef(new THREE.Vector3());
+  const last = useRef({ h: -999, x: 0, z: 0, t: 0 });
+  useFrame((st) => {
+    if (st.clock.elapsedTime - last.current.t < 0.12) return;
+    last.current.t = st.clock.elapsedTime;
+    camera.getWorldDirection(dir.current);
+    const h = realBearingOfModelDir(dir.current.x, dir.current.z);
+    const p = camera.position;
+    const L = last.current;
+    if (Math.abs(h - L.h) > 0.8 || Math.hypot(p.x - L.x, p.z - L.z) > 2) {
+      L.h = h;
+      L.x = p.x;
+      L.z = p.z;
+      useExplorer.getState().setCam(Math.round(h), toReal(p.x, p.z), p.y);
+    }
+  });
+  return null;
+}
+
 function CameraRig() {
   const ref = useRef<CameraControls>(null);
   const { level, towerId, floor, unitPos, view, roomId, preset } = useExplorer();
+  const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
+
+  // a wider lens when standing inside the home / on the balcony feels like being there
+  useEffect(() => {
+    const first = level === "unit" && (view === "walk" || view === "balcony");
+    camera.fov = first ? 66 : 45;
+    camera.updateProjectionMatrix();
+  }, [camera, level, view]);
 
   useEffect(() => {
     const c = ref.current;
@@ -98,8 +130,8 @@ export default function Scene() {
     <Canvas
       shadows
       dpr={[1, 1.75]}
-      camera={{ position: [420, 320, 520], fov: 45, near: 0.05, far: 6000 }}
-      gl={{ antialias: true }}
+      camera={{ position: [420, 320, 520], fov: 45, near: 0.1, far: 200000 }}
+      gl={{ antialias: true, logarithmicDepthBuffer: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.85 }}
       onPointerMissed={() => useExplorer.getState().setHoverTower(null)}
     >
       <AdaptiveDpr pixelated />
@@ -107,14 +139,17 @@ export default function Scene() {
         <>
           <color attach="background" args={["#0a0f1d"]} />
           <Stars radius={1500} depth={200} count={4000} factor={8} fade />
-          <fog attach="fog" args={["#0a0f1d", 400, 2600]} />
+          <fogExp2 attach="fog" args={["#0a0f1d", 0.00022]} />
         </>
       ) : (
         <>
-          <Sky distance={4500} sunPosition={sun.pos} turbidity={time === "sunset" ? 8 : 4} rayleigh={time === "sunset" ? 3 : 1.2} mieCoefficient={0.006} mieDirectionalG={0.85} />
-          <fog attach="fog" args={[time === "sunset" ? "#e7b48f" : "#d6dfe6", 450, 2600]} />
+          <Sky distance={150000} sunPosition={sun.pos} turbidity={time === "sunset" ? 8 : 5} rayleigh={time === "sunset" ? 3 : 1.4} mieCoefficient={0.006} mieDirectionalG={0.85} />
+          <fogExp2 attach="fog" args={[time === "sunset" ? "#e2b28f" : "#c9d5de", 0.000042]} />
         </>
       )}
+      <Environment key={time} frames={1} resolution={128} environmentIntensity={sun.env}>
+        {night ? <color attach="background" args={["#1a2440"]} /> : <Sky distance={1000} sunPosition={sun.pos} turbidity={time === "sunset" ? 8 : 5} rayleigh={time === "sunset" ? 3 : 1.4} mieCoefficient={0.006} mieDirectionalG={0.85} />}
+      </Environment>
       <ambientLight intensity={sun.ambient} />
       <hemisphereLight args={[night ? "#2b3b66" : "#dfeaff", night ? "#1a1410" : "#8a7a5e", sun.hemi]} />
       <directionalLight
@@ -122,7 +157,8 @@ export default function Scene() {
         intensity={sun.intensity}
         color={time === "sunset" ? "#ffb27a" : night ? "#9fb4ff" : "#fff6e8"}
         castShadow
-        shadow-mapSize={[2048, 2048]}
+        shadow-mapSize={[4096, 4096]}
+        shadow-normalBias={0.04}
         shadow-camera-left={-160}
         shadow-camera-right={160}
         shadow-camera-top={160}
@@ -131,11 +167,12 @@ export default function Scene() {
         shadow-camera-far={900}
         shadow-bias={-0.0005}
       />
-      <Site night={night} />
+      <Site night={night} time={time} />
       {TOWERS.map((t) => (
         <Tower key={t.id} t={t} night={night} />
       ))}
       <CameraRig />
+      <HeadingTracker />
     </Canvas>
   );
 }
