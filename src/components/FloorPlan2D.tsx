@@ -30,11 +30,14 @@ export function FloorPlan2D({
   activeRoom,
   onRoom,
   compact = false,
+  marker,
 }: {
   type: UnitType;
   activeRoom?: string | null;
   onRoom?: (id: string) => void;
   compact?: boolean;
+  /** "you are here" dot with a view cone (walkthrough) */
+  marker?: { x: number; z: number; yaw: number } | null;
 }) {
   const pad = 0.6;
   const W = type.width, D = type.depth;
@@ -71,6 +74,12 @@ export function FloorPlan2D({
           </g>
         );
       })}
+      {marker && (
+        <g transform={`translate(${marker.x} ${marker.z}) rotate(${(-marker.yaw * 180) / Math.PI})`} pointerEvents="none">
+          <path d="M0 0 L-0.75 1.7 A1.85 1.85 0 0 0 0.75 1.7 Z" fill="#c8962e" opacity={0.35} />
+          <circle r={0.26} fill="#c8962e" stroke="#fff" strokeWidth={0.08} />
+        </g>
+      )}
       <text x={W / 2} y={-0.18} textAnchor="middle" fontSize={0.32} fill="#7a7368">
         ENTRY · CORRIDOR
       </text>

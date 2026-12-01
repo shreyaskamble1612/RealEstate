@@ -8,6 +8,7 @@ import { TOWERS, getUnit, towerHeight, floorBaseY, unitToWorld, plateSize } from
 import { useExplorer } from "./store";
 import { Tower } from "./Tower";
 import { Site } from "./Site";
+import { WalkController } from "./walk/WalkController";
 import { livingRoom, mainBalcony, roomCenter } from "./layout";
 
 const SUN = {
@@ -118,6 +119,8 @@ function CameraRig() {
     }
   }, [level, towerId, floor, unitPos, view, roomId, preset]);
 
+  // in walkthrough the first-person WalkController drives the camera
+  if (level === "unit" && view === "walk") return <WalkController />;
   return <CameraControls ref={ref} makeDefault />;
 }
 

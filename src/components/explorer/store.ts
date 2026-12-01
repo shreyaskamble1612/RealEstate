@@ -19,6 +19,12 @@ interface ExplorerState {
   photo: { src: string; title: string } | null;
   preset: string;
   heading: number;
+  /** first-person walk: room you are standing in, position on the plan, on-screen controls */
+  walkRoom: string | null;
+  walkPos: { x: number; z: number; yaw: number } | null;
+  walkKeys: Record<string, boolean>;
+  setWalk: (room: string | null, pos: { x: number; z: number; yaw: number } | null) => void;
+  setWalkKey: (k: string, down: boolean) => void;
   camReal: [number, number];
   camY: number;
   setCam: (h: number, p: [number, number], y: number) => void;
@@ -50,6 +56,11 @@ export const useExplorer = create<ExplorerState>((set, get) => ({
   photo: null,
   preset: "aerial",
   heading: 0,
+  walkRoom: null,
+  walkPos: null,
+  walkKeys: {},
+  setWalk: (walkRoom, walkPos) => set({ walkRoom, walkPos }),
+  setWalkKey: (k, down) => set((st) => ({ walkKeys: { ...st.walkKeys, [k]: down } })),
   camReal: [0, 0],
   camY: 0,
   setCam: (heading, camReal, camY) => set({ heading, camReal, camY }),

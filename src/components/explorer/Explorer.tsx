@@ -17,6 +17,7 @@ import {
 import { useExplorer, type ViewMode } from "./store";
 import { FloorPlan2D } from "../FloorPlan2D";
 import { CompassHud, landmarksToward, fmtDist } from "./CompassHud";
+import { WalkHud } from "./walk/WalkHud";
 import { realBearingOfModelDir, toReal, compass8Name } from "./world/geo";
 import { unitToWorld } from "@/data/project";
 
@@ -44,7 +45,7 @@ const STATUS: Record<Status, { label: string; cls: string }> = {
 
 const VIEWS: { id: ViewMode; label: string; hint: string }[] = [
   { id: "dollhouse", label: "Dollhouse", hint: "Drag to orbit · scroll to zoom" },
-  { id: "walk", label: "Walkthrough", hint: "Drag to look around · pick a room on the plan" },
+  { id: "walk", label: "Walkthrough", hint: "W A S D / arrow keys to walk · drag to look · click the floor or a gold arrow · Shift to run" },
   { id: "balcony", label: "Balcony view", hint: "Drag to look around the real view from this floor" },
   { id: "outside", label: "Outside view", hint: "See where this home sits on the tower" },
 ];
@@ -202,7 +203,7 @@ function FloorPanel() {
 }
 
 function UnitPanel() {
-  const { towerId, floor, unitPos, view, roomId, setView } = useExplorer();
+  const { towerId, floor, unitPos, view, roomId, setView, walkRoom, walkPos } = useExplorer();
   const t = TOWERS.find((x) => x.id === towerId)!;
   const u = getUnit(t, floor!, unitPos!);
   // real compass direction the home's balconies open to, and what lies that way
@@ -245,7 +246,7 @@ function UnitPanel() {
         ))}
       </div>
       <div className="rounded-lg bg-[#faf7f1] p-2">
-        <FloorPlan2D type={u.type} activeRoom={roomId} onRoom={(id) => setView(view === "dollhouse" ? "dollhouse" : "walk", id)} />
+        <FloorPlan2D type={u.type} activeRoom={view === "walk" ? walkRoom : roomId} marker={view === "walk" ? walkPos : null} onRoom={(id) => setView(view === "dollhouse" ? "dollhouse" : "walk", id)} />
       </div>
       <p className="text-[11px] text-white/45 mt-2">Click a room on the plan to {view === "dollhouse" ? "highlight it" : "walk into it"}.</p>
       <div className="flex flex-wrap gap-1.5 mt-3">
@@ -347,6 +348,7 @@ export default function Explorer() {
       )}
 
       <CompassHud />
+      {s.level === "unit" && s.view === "walk" && <WalkHud />}
 
       {/* render lightbox */}
       {s.photo && (
