@@ -360,3 +360,19 @@ body {
   background: var(--gold);
   color: #111;
 }
+
+/* hero video is a 720p source shown full screen: lift contrast and overlay a fine texture */
+.hero-video {
+  filter: contrast(1.08) saturate(1.12) brightness(0.96);
+}
+.hero-grain {
+  background-image: radial-gradient(rgba(0, 0, 0, 0.35) 0.8px, transparent 1px);
+  background-size: 3px 3px;
+  opacity: 0.55;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+/* the full walkthrough is letterboxed: zoom slightly so the black bars fall outside the frame */
+.hero-video--full {
+  transform: scale(1.14);
+}

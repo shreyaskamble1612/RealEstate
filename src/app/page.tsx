@@ -3,6 +3,7 @@ import { AMENITIES, HIGHLIGHTS, LOCATIONS, PROJECT, RENDERS, TOWERS, floorList }
 import { FloorPlans } from "@/components/site/FloorPlans";
 import { EnquiryForm } from "@/components/site/EnquiryForm";
 import { Gallery } from "@/components/site/Gallery";
+import { HeroVideo } from "@/components/site/HeroVideo";
 
 const NAV = [
   ["Overview", "#overview"],
@@ -48,16 +49,10 @@ export default function Home() {
       {/* HERO */}
       <section id="top" className="relative h-[100svh] min-h-[600px] overflow-hidden bg-[var(--ink)] text-white">
         <img src={RENDERS.commercialCorner} alt="" className="absolute inset-0 h-full w-full object-cover" />
-        <video
-          className="absolute inset-0 h-full w-full object-cover"
-          src="/media/hero.mp4"
-          poster={RENDERS.commercialCorner}
-          autoPlay
-          muted
-          loop
-          playsInline
-          preload="metadata"
-        />
+        <HeroVideo poster={RENDERS.commercialCorner} />
+        {/* the source clip is only 720p: a fine screen texture + vignette hide the upscaling softness */}
+        <div className="hero-grain absolute inset-0" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_35%,rgba(0,0,0,0.55)_100%)]" />
         <div className="absolute inset-0 bg-gradient-to-t from-[var(--ink)] via-black/25 to-black/45" />
         <div className="relative z-10 h-full mx-auto max-w-7xl px-4 md:px-8 flex flex-col justify-end pb-24">
           <p className="eyebrow rise">Welcome to</p>
