@@ -14,6 +14,8 @@ export interface Seg {
   /** inward normal of the room, used to inset the wall */
   nx: number;
   nz: number;
+  /** id of the room this wall piece belongs to */
+  room: string;
 }
 
 const HUBS: RoomKind[] = ["living", "foyer", "office", "showroom"];
@@ -77,8 +79,8 @@ export function computeWalls(t: UnitType, party: { left: boolean; right: boolean
       const isBoundaryX0 = e.axis === "z" && Math.abs(e.at) < EPS;
       const isBoundaryXW = e.axis === "z" && Math.abs(e.at - W) < EPS;
       const push = (a: number, b: number, kind: SegKind) => {
-        if (e.axis === "x") segs.push({ x1: a, z1: e.at, x2: b, z2: e.at, kind, nx: e.nx, nz: e.nz });
-        else segs.push({ x1: e.at, z1: a, x2: e.at, z2: b, kind, nx: e.nx, nz: e.nz });
+        if (e.axis === "x") segs.push({ x1: a, z1: e.at, x2: b, z2: e.at, kind, nx: e.nx, nz: e.nz, room: room.id });
+        else segs.push({ x1: e.at, z1: a, x2: e.at, z2: b, kind, nx: e.nx, nz: e.nz, room: room.id });
       };
 
       if (isBoundaryZ0 || isBoundaryZD || isBoundaryX0 || isBoundaryXW) {
@@ -133,4 +135,59 @@ export function mainBalcony(t: UnitType) {
 
 export function livingRoom(t: UnitType) {
   return t.rooms.find((r) => ["living", "office", "showroom"].includes(r.kind)) ?? t.rooms[0];
+}
+
+/* ------------------------------------------------------------------ per-room wall info for furniture placement */
+
+export type Side = "z0" | "z1" | "x0" | "x1";
+export interface SideInfo {
+  side: Side;
+  from: number;
+  to: number;
+  /** openings (doors / balcony doors) along this side */
+  doors: [number, number][];
+  /** glazed stretches (windows / railings) */
+  glass: [number, number][];
+}
+
+/** for each side of a room: where the doors and windows are (from the generated walls) */
+export function roomSides(t: UnitType, room: Room, segs: Seg[]): Record<Side, SideInfo> {
+  const mine = segs.filter((s) => s.room === room.id);
+  const make = (side: Side): SideInfo => {
+    const along = side === "z0" || side === "z1";
+    const from = along ? room.x : room.z;
+    const to = along ? room.x + room.w : room.z + room.d;
+    const n = side === "z0" ? [0, 1] : side === "z1" ? [0, -1] : side === "x0" ? [1, 0] : [-1, 0];
+    const parts = mine
+      .filter((s) => s.nx === n[0] && s.nz === n[1])
+      .map((s) => ({ a: along ? Math.min(s.x1, s.x2) : Math.min(s.z1, s.z2), b: along ? Math.max(s.x1, s.x2) : Math.max(s.z1, s.z2), kind: s.kind }));
+    const glass = parts.filter((p) => p.kind !== "solid").map((p) => [p.a, p.b] as [number, number]);
+    const covered = parts.map((p) => [p.a, p.b] as [number, number]);
+    const doors = room.kind === "balcony" ? [] : cut(from, to, covered).filter(([a, b]) => b - a > 0.3);
+    return { side, from, to, doors, glass };
+  };
+  return { z0: make("z0"), z1: make("z1"), x0: make("x0"), x1: make("x1") };
+}
+
+const overlaps = (a: number, b: number, list: [number, number][], pad: number) => list.some(([c, d]) => a < d + pad && b > c - pad);
+
+/** centre of a free stretch of `len` along a side (avoids doors, optionally windows), nearest to `prefer` */
+export function freeSpot(s: SideInfo, len: number, opts: { avoidGlass?: boolean; prefer?: number } = {}): number | null {
+  const lo = s.from + 0.15 + len / 2, hi = s.to - 0.15 - len / 2;
+  if (hi < lo) return null;
+  const prefer = opts.prefer ?? (s.from + s.to) / 2;
+  let best: number | null = null;
+  for (let c = lo; c <= hi + 1e-6; c += 0.05) {
+    if (overlaps(c - len / 2, c + len / 2, s.doors, 0.12)) continue;
+    if (opts.avoidGlass && overlaps(c - len / 2, c + len / 2, s.glass, 0)) continue;
+    if (best === null || Math.abs(c - prefer) < Math.abs(best - prefer)) best = c;
+  }
+  return best;
+}
+
+/** length of solid, door-free wall on a side */
+export function solidLength(s: SideInfo) {
+  let L = s.to - s.from;
+  for (const [a, b] of [...s.doors, ...s.glass]) L -= b - a;
+  return L;
 }

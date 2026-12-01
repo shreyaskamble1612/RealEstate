@@ -16,6 +16,9 @@ import {
 } from "@/data/project";
 import { useExplorer, type ViewMode } from "./store";
 import { FloorPlan2D } from "../FloorPlan2D";
+import { CompassHud, landmarksToward, fmtDist } from "./CompassHud";
+import { realBearingOfModelDir, toReal, compass8Name } from "./world/geo";
+import { unitToWorld } from "@/data/project";
 
 const PRESET_LIST: [string, string][] = [
   ["aerial", "Aerial"],
@@ -202,6 +205,11 @@ function UnitPanel() {
   const { towerId, floor, unitPos, view, roomId, setView } = useExplorer();
   const t = TOWERS.find((x) => x.id === towerId)!;
   const u = getUnit(t, floor!, unitPos!);
+  // real compass direction the home's balconies open to, and what lies that way
+  const c0 = unitToWorld(u, u.type.width / 2, 0, u.type.depth / 2);
+  const c1 = unitToWorld(u, u.type.width / 2, 0, u.type.depth / 2 + 1);
+  const faceDeg = Math.round(realBearingOfModelDir(c1[0] - c0[0], c1[2] - c0[2]));
+  const sees = landmarksToward(toReal(c0[0], c0[2]), faceDeg, 50).slice(0, 5);
   return (
     <>
       <div className="flex items-start justify-between gap-2">
@@ -219,6 +227,16 @@ function UnitPanel() {
         <div className="stat"><dt>Super</dt><dd>{u.type.superSqft}</dd></div>
         <div className="stat"><dt>Price</dt><dd>{formatPrice(u.price)}</dd></div>
       </dl>
+      <div className="rounded-lg bg-white/5 px-3 py-2 mb-3 text-xs">
+        <p>
+          Balcony faces <strong className="text-[var(--gold)]">{compass8Name(faceDeg)}</strong> ({faceDeg}°) · {floorLabel(t, u.floor)} at about {Math.round(c0[1])} m
+        </p>
+        {sees.length > 0 && (
+          <p className="text-white/60 mt-1">
+            View toward: {sees.map((l) => `${l.name} (${fmtDist(l.d)})`).join(", ")}
+          </p>
+        )}
+      </div>
       <div className="grid grid-cols-2 gap-2 mb-4">
         {VIEWS.map((v) => (
           <button key={v.id} onClick={() => setView(v.id)} className={`view-btn ${view === v.id ? "is-active" : ""}`}>
@@ -327,6 +345,8 @@ export default function Explorer() {
           ))}
         </div>
       )}
+
+      <CompassHud />
 
       {/* render lightbox */}
       {s.photo && (

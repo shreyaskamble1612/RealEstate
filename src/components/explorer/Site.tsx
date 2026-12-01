@@ -1,238 +1,13 @@
 "use client";
-import { useLayoutEffect, useMemo, useRef } from "react";
-import * as THREE from "three";
+import { useMemo } from "react";
 import { Html } from "@react-three/drei";
 import { TOWERS, HOTSPOTS, plateSize } from "@/data/project";
 import { boxGeo, cylGeo, mat } from "./materials";
 import { useExplorer } from "./store";
 import { textTexture } from "./textures";
+import { World } from "./world/World";
 
-function rng(seed: number) {
-  return () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-}
-
-/* plot & road constants (metres) */
-const PLOT = { x0: -126, x1: 110, z0: -106, z1: 100 };
-const MAIN_ROAD_Z = 113;
-const SIDE_ROAD_X = 120;
-const GATE_X = 6;
-
-function blocked(x: number, z: number, pad: number) {
-  if (TOWERS.some((t) => {
-    const { w, d } = plateSize(t);
-    return Math.abs(x - t.x) < w / 2 + pad && Math.abs(z - t.z) < d / 2 + pad;
-  })) return true;
-  return false;
-}
-
-/* ------------------------------------------------------------------ instanced vegetation */
-
-function Instanced({ items, geometry, color, flat }: { items: { p: [number, number, number]; s: [number, number, number] }[]; geometry: THREE.BufferGeometry; color: string; flat?: boolean }) {
-  const ref = useRef<THREE.InstancedMesh>(null);
-  useLayoutEffect(() => {
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    items.forEach((it, i) => {
-      m.compose(new THREE.Vector3(...it.p), q, new THREE.Vector3(...it.s));
-      ref.current?.setMatrixAt(i, m);
-    });
-    if (ref.current) ref.current.instanceMatrix.needsUpdate = true;
-  }, [items]);
-  return (
-    <instancedMesh ref={ref} args={[geometry, undefined, items.length]} castShadow>
-      <meshStandardMaterial color={color} roughness={0.9} flatShading={flat} />
-    </instancedMesh>
-  );
-}
-
-const trunkGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 6);
-const crownGeo = new THREE.IcosahedronGeometry(0.5, 1);
-/** one palm crown = 8 drooping fronds merged into a single geometry (unit scale) */
-const palmCrownGeo = (() => {
-  const parts: THREE.BufferGeometry[] = [];
-  for (let k = 0; k < 8; k++) {
-    const leaf = new THREE.BoxGeometry(0.16, 0.02, 0.5);
-    leaf.translate(0, 0, 0.25);
-    leaf.rotateX(0.35 + (k % 2) * 0.25);
-    leaf.rotateY((k / 8) * Math.PI * 2);
-    parts.push(leaf);
-  }
-  const merged = new THREE.BufferGeometry();
-  const pos: number[] = [];
-  const nor: number[] = [];
-  for (const g of parts) {
-    const ng = g.toNonIndexed();
-    pos.push(...(ng.getAttribute("position").array as Float32Array));
-    nor.push(...(ng.getAttribute("normal").array as Float32Array));
-  }
-  merged.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  merged.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
-  return merged;
-})();
-
-function Vegetation() {
-  const { trees, palms, shrubs } = useMemo(() => {
-    const r = rng(7);
-    const trees: [number, number, number][] = [];
-    const palms: [number, number][] = [];
-    const shrubs: [number, number, number][] = [];
-    // front lawn trees
-    for (let i = 0; i < 26; i++) {
-      const x = -122 + r() * 100, z = 48 + r() * 48;
-      if (!blocked(x, z, 6)) trees.push([x, z, 0.9 + r() * 0.6]);
-    }
-    // boundary rows
-    for (let x = PLOT.x0 + 4; x < PLOT.x1; x += 8) trees.push([x, PLOT.z0 + 3, 0.9 + r() * 0.4]);
-    for (let z = PLOT.z0 + 6; z < 40; z += 8) trees.push([PLOT.x0 + 3, z, 0.9 + r() * 0.4]);
-    for (let z = PLOT.z0 + 6; z < 40; z += 9) trees.push([PLOT.x1 - 3, z, 0.8 + r() * 0.4]);
-    // driveway palms & planters
-    for (let z = 46; z < 96; z += 7) {
-      palms.push([GATE_X - 6.5, z]);
-      palms.push([GATE_X + 6.5, z + 3.5]);
-      shrubs.push([GATE_X - 6.2, z, 1]);
-      shrubs.push([GATE_X + 6.2, z + 2, 1]);
-    }
-    // courtyard palms
-    for (const [x, z] of [[-46, -36], [-14, -36], [-46, -54], [-14, -54], [-42, -12], [-18, -12], [-60, -10], [-80, -10], [-60, -46], [-80, -46], [10, -18], [-2, -40]] as [number, number][])
-      palms.push([x, z]);
-    // road-side palms along front road
-    for (let x = -112; x < 20; x += 12) palms.push([x, 45]);
-    // shrub beds around towers
-    for (const t of TOWERS) {
-      if (t.use === "Commercial") continue;
-      const { w, d } = plateSize(t);
-      for (let i = 0; i < 10; i++) {
-        const a = r() * Math.PI * 2;
-        shrubs.push([t.x + Math.cos(a) * (w / 2 + 7), t.z + Math.sin(a) * (d / 2 + 7), 0.8 + r() * 0.8]);
-      }
-    }
-    return { trees, palms, shrubs };
-  }, []);
-
-  const treeTrunks = trees.map(([x, z, s]) => ({ p: [x, 1.8 * s, z] as [number, number, number], s: [0.4 * s, 3.6 * s, 0.4 * s] as [number, number, number] }));
-  const treeCrowns = trees.map(([x, z, s]) => ({ p: [x, 5.2 * s, z] as [number, number, number], s: [4.4 * s, 3.8 * s, 4.4 * s] as [number, number, number] }));
-  const palmTrunks = palms.map(([x, z]) => ({ p: [x, 4, z] as [number, number, number], s: [0.3, 8, 0.3] as [number, number, number] }));
-  const palmCrowns = palms.map(([x, z]) => ({ p: [x, 8, z] as [number, number, number], s: [9, 9, 9] as [number, number, number] }));
-  const shrubItems = shrubs.map(([x, z, s]) => ({ p: [x, 0.5 * s, z] as [number, number, number], s: [1.8 * s, 1.1 * s, 1.8 * s] as [number, number, number] }));
-
-  return (
-    <>
-      <Instanced items={treeTrunks} geometry={trunkGeo} color="#5d4a3a" />
-      <Instanced items={treeCrowns} geometry={crownGeo} color="#4f7a3a" flat />
-      <Instanced items={palmTrunks} geometry={trunkGeo} color="#8a7a66" />
-      <Instanced items={palmCrowns} geometry={palmCrownGeo} color="#4f8a35" />
-      <Instanced items={shrubItems} geometry={crownGeo} color="#6a9a45" flat />
-    </>
-  );
-}
-
-/* ------------------------------------------------------------------ surroundings */
-
-function Surroundings({ night }: { night: boolean }) {
-  const bRef = useRef<THREE.InstancedMesh>(null);
-  const { buildings, trees } = useMemo(() => {
-    const r = rng(42);
-    const palette = ["#ece9e2", "#e3dfd6", "#f2efe8", "#d8d3c8", "#e9e2d2", "#cfd3d6"];
-    const buildings: { x: number; z: number; w: number; d: number; h: number; c: THREE.Color }[] = [];
-    const trees: { p: [number, number, number]; s: [number, number, number] }[] = [];
-    let guard = 0;
-    while (buildings.length < 520 && guard++ < 30000) {
-      const x = (r() - 0.5) * 1800;
-      const z = (r() - 0.5) * 1800;
-      if (x > PLOT.x0 - 30 && x < PLOT.x1 + 30 && z > PLOT.z0 - 30 && z < PLOT.z1 + 30) continue;
-      if (Math.abs(z - MAIN_ROAD_Z) < 22 || Math.abs(x - SIDE_ROAD_X) < 18) continue;
-      const lx = (x + 450) / 650, lz = (z + 1250) / 380;
-      if (lx * lx + lz * lz < 1.2) continue;
-      // keep the hockey-stadium side (south of main road, near site) open & green
-      if (z > MAIN_ROAD_Z + 20 && z < MAIN_ROAD_Z + 140 && x > -150 && x < 150) continue;
-      const dist = Math.hypot(x, z);
-      const tall = r() < 0.06 ? 2.2 : 1;
-      buildings.push({ x, z, w: 10 + r() * 16, d: 10 + r() * 14, h: (7 + r() * 14) * tall * (dist < 350 ? 1.1 : 0.9), c: new THREE.Color(palette[Math.floor(r() * palette.length)]) });
-    }
-    guard = 0;
-    while (trees.length < 900 && guard++ < 30000) {
-      const x = (r() - 0.5) * 1600;
-      const z = (r() - 0.5) * 1600;
-      if (x > PLOT.x0 - 6 && x < PLOT.x1 + 6 && z > PLOT.z0 - 6 && z < PLOT.z1 + 6) continue;
-      if (Math.abs(z - MAIN_ROAD_Z) < 12 || Math.abs(x - SIDE_ROAD_X) < 10) continue;
-      const lx = (x + 450) / 650, lz = (z + 1250) / 380;
-      if (lx * lx + lz * lz < 1.05) continue;
-      const s = 1 + r() * 1.2;
-      trees.push({ p: [x, 4.5 * s, z], s: [6 * s, 5.5 * s, 6 * s] });
-    }
-    return { buildings, trees };
-  }, []);
-
-  useLayoutEffect(() => {
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    buildings.forEach((b, i) => {
-      m.compose(new THREE.Vector3(b.x, b.h / 2, b.z), q, new THREE.Vector3(b.w, b.h, b.d));
-      bRef.current?.setMatrixAt(i, m);
-      bRef.current?.setColorAt(i, night ? b.c.clone().multiplyScalar(0.3) : b.c);
-    });
-    if (bRef.current) {
-      bRef.current.instanceMatrix.needsUpdate = true;
-      if (bRef.current.instanceColor) bRef.current.instanceColor.needsUpdate = true;
-    }
-  }, [buildings, night]);
-
-  return (
-    <>
-      <instancedMesh ref={bRef} args={[boxGeo, undefined, buildings.length]} receiveShadow>
-        <meshStandardMaterial roughness={0.9} emissive={night ? "#4a3414" : "#000"} emissiveIntensity={night ? 0.5 : 0} />
-      </instancedMesh>
-      <Instanced items={trees} geometry={crownGeo} color="#4d6f35" flat />
-      {/* hockey stadium grounds across the main road */}
-      <mesh geometry={boxGeo} material={mat("#7e9a4c", { rough: 1 })} position={[0, 0.03, MAIN_ROAD_Z + 75]} scale={[240, 0.06, 100]} receiveShadow />
-      <mesh geometry={boxGeo} material={mat("#5d8f45", { rough: 1 })} position={[0, 0.05, MAIN_ROAD_Z + 80]} scale={[90, 0.06, 55]} />
-    </>
-  );
-}
-
-/* ------------------------------------------------------------------ roads */
-
-function Roads({ night }: { night: boolean }) {
-  const asphalt = mat("#3f4043", { rough: 0.95 });
-  const white = mat("#f0eee6");
-  const foot = mat("#a29d94", { rough: 0.9 });
-  const dashes = useMemo(() => Array.from({ length: 70 }, (_, i) => -700 + i * 20), []);
-  const lamps = useMemo(() => Array.from({ length: 14 }, (_, i) => -150 + i * 22), []);
-  return (
-    <group>
-      {/* main road (4 lanes) */}
-      <mesh geometry={boxGeo} material={asphalt} position={[0, 0.02, MAIN_ROAD_Z]} scale={[3000, 0.04, 22]} receiveShadow />
-      {dashes.map((x) => (
-        <group key={x}>
-          <mesh geometry={boxGeo} material={white} position={[x, 0.06, MAIN_ROAD_Z - 5.5]} scale={[6, 0.02, 0.2]} />
-          <mesh geometry={boxGeo} material={white} position={[x, 0.06, MAIN_ROAD_Z + 5.5]} scale={[6, 0.02, 0.2]} />
-        </group>
-      ))}
-      <mesh geometry={boxGeo} material={mat("#d9d4c6")} position={[0, 0.12, MAIN_ROAD_Z]} scale={[3000, 0.2, 0.6]} />
-      <mesh geometry={boxGeo} material={foot} position={[0, 0.1, MAIN_ROAD_Z - 13]} scale={[3000, 0.2, 4]} receiveShadow />
-      {/* side road */}
-      <mesh geometry={boxGeo} material={asphalt} position={[SIDE_ROAD_X, 0.025, -700 + MAIN_ROAD_Z - 11]} scale={[16, 0.04, 1400]} receiveShadow />
-      <mesh geometry={boxGeo} material={foot} position={[SIDE_ROAD_X - 10, 0.1, -700 + MAIN_ROAD_Z - 15]} scale={[4, 0.2, 1400]} />
-      {/* zebra crossings at the junction */}
-      {Array.from({ length: 9 }).map((_, i) => (
-        <mesh key={i} geometry={boxGeo} material={white} position={[SIDE_ROAD_X - 6 + i * 1.5, 0.06, MAIN_ROAD_Z - 8]} scale={[0.8, 0.02, 4]} />
-      ))}
-      {Array.from({ length: 10 }).map((_, i) => (
-        <mesh key={`m${i}`} geometry={boxGeo} material={white} position={[GATE_X + 14 + i * 1.6, 0.06, MAIN_ROAD_Z]} scale={[0.9, 0.02, 20]} />
-      ))}
-      {/* street lamps */}
-      {lamps.map((x) => (
-        <group key={x} position={[x, 0, MAIN_ROAD_Z - 11.5]}>
-          <mesh geometry={cylGeo} material={mat("#2b2c30")} position={[0, 4.5, 0]} scale={[0.18, 9, 0.18]} />
-          <mesh geometry={boxGeo} material={mat("#2b2c30", { emissive: "#ffe2a8", ei: night ? 2 : 0 })} position={[0, 9, 1]} scale={[0.4, 0.15, 2]} />
-        </group>
-      ))}
-    </group>
-  );
-}
+import { PLOT, GATE_X } from "./world/layout";
 
 /* ------------------------------------------------------------------ entrance gate (as in the video) */
 
@@ -451,7 +226,7 @@ function LawnCafe() {
 
 /* ------------------------------------------------------------------ site */
 
-export function Site({ night }: { night: boolean }) {
+export function Site({ night, time }: { night: boolean; time: "day" | "sunset" | "night" }) {
   const level = useExplorer((s) => s.level);
   const preset = useExplorer((s) => s.preset);
   const setPhoto = useExplorer((s) => s.setPhoto);
@@ -460,29 +235,7 @@ export function Site({ night }: { night: boolean }) {
 
   return (
     <group>
-      {/* land */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.05, 0]} receiveShadow>
-        <planeGeometry args={[6000, 6000]} />
-        <meshStandardMaterial color="#8a9a62" roughness={1} />
-      </mesh>
-      {/* Rankala Lake */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-450, 0.05, -1250]} scale={[650, 380, 1]}>
-        <circleGeometry args={[1, 64]} />
-        <meshStandardMaterial color="#4b86a3" roughness={0.05} metalness={0.4} />
-      </mesh>
-      {level === "site" && preset === "aerial" && (
-        <>
-      <Html position={[-450, 30, -1250]} center zIndexRange={[5, 0]} style={{ pointerEvents: "none" }}>
-        <div className="map-tag">Rankala Lake</div>
-      </Html>
-      <Html position={[-260, 3, MAIN_ROAD_Z]} center zIndexRange={[5, 0]} style={{ pointerEvents: "none" }}>
-        <div className="map-tag">Main Road · Hockey Stadium Chowk</div>
-      </Html>
 
-        </>
-      )}
-
-      <Roads night={night} />
 
       {/* plot base: lush lawn */}
       <mesh geometry={boxGeo} material={mat("#6f9c44", { rough: 1 })} position={[(PLOT.x0 + PLOT.x1) / 2, 0.05, (PLOT.z0 + PLOT.z1) / 2]} scale={[PLOT.x1 - PLOT.x0, 0.1, PLOT.z1 - PLOT.z0]} receiveShadow />
@@ -522,8 +275,7 @@ export function Site({ night }: { night: boolean }) {
       <Clubhouse night={night} />
       <Temple />
       <LawnCafe />
-      <Vegetation />
-      <Surroundings night={night} />
+      <World night={night} time={time} />
 
       {level === "site" &&
         preset === "aerial" &&

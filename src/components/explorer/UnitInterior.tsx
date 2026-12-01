@@ -1,15 +1,19 @@
 "use client";
 import { useMemo } from "react";
 import * as THREE from "three";
-import type { Unit } from "@/data/project";
+import type { Unit, RoomKind } from "@/data/project";
 import { unitOffset, floorBaseY, partyWalls } from "@/data/project";
 import { computeWalls, WALL_H, WALL_T } from "./layout";
 import { furnish } from "./furniture";
 import { mat, glassMat, railGlassMat, boxGeo, cylGeo, sphGeo, FLOOR_COLORS } from "./materials";
+import { tiled } from "./interior/kit";
+import { RoomFurniture, Openings } from "./interior/rooms";
 
 interface Props {
   unit: Unit;
   furnished?: boolean;
+  /** full realistic furniture (otherwise light-weight blocks, used for far-away units) */
+  detail?: boolean;
   ceiling?: boolean;
   night?: boolean;
   highlightRoom?: string | null;
@@ -17,19 +21,36 @@ interface Props {
 
 const WALL = "#f3efe8";
 
+const FLOOR_FINISH: Partial<Record<RoomKind, Parameters<typeof tiled>[0]>> = {
+  living: "vitrified",
+  foyer: "vitrified",
+  kitchen: "vitrified",
+  bedroom: "wood-floor",
+  master: "wood-floor",
+  bath: "bath-floor",
+  utility: "bath-floor",
+  balcony: "balcony",
+  office: "office-floor",
+  cabin: "carpet",
+  conference: "carpet",
+  pantry: "office-floor",
+  showroom: "vitrified",
+  storage: "office-floor",
+};
+
 function WallPiece({ x, z, len, alongX, y, h, material }: { x: number; z: number; len: number; alongX: boolean; y: number; h: number; material: THREE.Material }) {
-  return (
-    <mesh geometry={boxGeo} material={material} position={[x, y + h / 2, z]} scale={alongX ? [len, h, WALL_T] : [WALL_T, h, len]} />
-  );
+  return <mesh geometry={boxGeo} material={material} position={[x, y + h / 2, z]} scale={alongX ? [len, h, WALL_T] : [WALL_T, h, len]} />;
 }
 
-export function UnitInterior({ unit, furnished = true, ceiling = false, night = false, highlightRoom }: Props) {
+export function UnitInterior({ unit, furnished = true, detail = true, ceiling = false, night = false, highlightRoom }: Props) {
   const t = unit.type;
   const party = partyWalls(unit.tower, unit.pos);
   const segs = useMemo(() => computeWalls(t, party), [t, party.left, party.right]); // eslint-disable-line react-hooks/exhaustive-deps
-  const items = useMemo(() => (furnished ? t.rooms.flatMap((r) => furnish(r)) : []), [t, furnished]);
+  const items = useMemo(() => (furnished && !detail ? t.rooms.flatMap((r) => furnish(r)) : []), [t, furnished, detail]);
   const o = unitOffset(unit.tower, unit.pos);
-  const y = floorBaseY(unit.tower, unit.floor);
+  const base = floorBaseY(unit.tower, unit.floor);
+  // ground-floor units sit on a slab just above the site lawn
+  const y = base < 0.2 ? base + 0.12 : base;
   const wallMat = mat(WALL, { rough: 0.95 });
   const sillMat = mat("#e6e0d6", { rough: 0.9 });
   const frameMat = mat("#3a3a3e", { metal: 0.6, rough: 0.4 });
@@ -37,16 +58,27 @@ export function UnitInterior({ unit, furnished = true, ceiling = false, night = 
   return (
     <group position={[unit.tower.x + o.x, y, unit.tower.z + o.z]} rotation={[0, o.rot, 0]}>
       {/* floors */}
-      {t.rooms.map((r) => (
-        <mesh
-          key={r.id}
-          geometry={boxGeo}
-          material={mat(highlightRoom === r.id ? "#e8c77a" : FLOOR_COLORS[r.kind] ?? "#ccc", { rough: r.kind === "bath" || r.kind === "kitchen" ? 0.4 : 0.75 })}
-          position={[r.x + r.w / 2, 0.02, r.z + r.d / 2]}
-          scale={[r.w, 0.04, r.d]}
-          receiveShadow
-        />
-      ))}
+      {t.rooms.map((r) => {
+        const finish = FLOOR_FINISH[r.kind];
+        const m =
+          highlightRoom === r.id
+            ? mat("#e8c77a", { rough: 0.6 })
+            : detail && finish
+              ? tiled(finish, r.w, r.d)
+              : mat(FLOOR_COLORS[r.kind] ?? "#ccc", { rough: r.kind === "bath" || r.kind === "kitchen" ? 0.4 : 0.75 });
+        return <mesh key={r.id} geometry={boxGeo} material={m} position={[r.x + r.w / 2, 0.02, r.z + r.d / 2]} scale={[r.w, 0.04, r.d]} receiveShadow />;
+      })}
+      {/* skirting under solid walls */}
+      {detail &&
+        segs
+          .filter((s) => s.kind === "solid")
+          .map((s, i) => {
+            const alongX = s.z1 === s.z2;
+            const len = alongX ? Math.abs(s.x2 - s.x1) : Math.abs(s.z2 - s.z1);
+            const x = (s.x1 + s.x2) / 2 + s.nx * (WALL_T + 0.006);
+            const z = (s.z1 + s.z2) / 2 + s.nz * (WALL_T + 0.006);
+            return <mesh key={`sk${i}`} geometry={boxGeo} material={mat("#cbc3b5", { rough: 0.6 })} position={[x, 0.08, z]} scale={alongX ? [len, 0.1, 0.012] : [0.012, 0.1, len]} />;
+          })}
       {/* walls */}
       {segs.map((s, i) => {
         const alongX = s.z1 === s.z2;
@@ -70,7 +102,16 @@ export function UnitInterior({ unit, furnished = true, ceiling = false, night = 
           </group>
         );
       })}
-      {/* furniture */}
+      {/* realistic furniture, fittings, doors & curtains */}
+      {furnished && detail && (
+        <>
+          {t.rooms.map((r) => (
+            <RoomFurniture key={r.id} t={t} room={r} segs={segs} night={night} ceiling={ceiling} />
+          ))}
+          <Openings t={t} segs={segs} night={night} />
+        </>
+      )}
+      {/* light-weight blocks for distant units */}
       {items.map((it, i) => (
         <mesh
           key={i}
@@ -85,10 +126,8 @@ export function UnitInterior({ unit, furnished = true, ceiling = false, night = 
       {ceiling &&
         t.rooms
           .filter((r) => r.kind !== "balcony")
-          .map((r) => (
-            <mesh key={`c-${r.id}`} geometry={boxGeo} material={mat("#fbfaf7", { rough: 1 })} position={[r.x + r.w / 2, WALL_H + 0.03, r.z + r.d / 2]} scale={[r.w, 0.06, r.d]} />
-          ))}
-      {ceiling && night && <pointLight position={[t.width / 2, 2.4, t.depth / 2]} intensity={25} distance={14} color="#ffd9a8" />}
+          .map((r) => <mesh key={`c-${r.id}`} geometry={boxGeo} material={mat("#fbfaf7", { rough: 1 })} position={[r.x + r.w / 2, WALL_H + 0.03, r.z + r.d / 2]} scale={[r.w, 0.06, r.d]} />)}
+      {ceiling && <pointLight position={[t.width / 2, 2.5, t.depth / 2]} intensity={night ? 25 : 6} distance={14} color="#ffe2b8" />}
     </group>
   );
 }

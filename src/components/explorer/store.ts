@@ -18,6 +18,10 @@ interface ExplorerState {
   time: TimeOfDay;
   photo: { src: string; title: string } | null;
   preset: string;
+  heading: number;
+  camReal: [number, number];
+  camY: number;
+  setCam: (h: number, p: [number, number], y: number) => void;
   setPreset: (p: string) => void;
   setPhoto: (p: { src: string; title: string } | null) => void;
   setTime: (t: TimeOfDay) => void;
@@ -45,6 +49,10 @@ export const useExplorer = create<ExplorerState>((set, get) => ({
   time: "day",
   photo: null,
   preset: "aerial",
+  heading: 0,
+  camReal: [0, 0],
+  camY: 0,
+  setCam: (heading, camReal, camY) => set({ heading, camReal, camY }),
   setPreset: (preset) => set({ preset, level: "site", towerId: null, floor: null, unitPos: null, view: "dollhouse", roomId: null }),
   setPhoto: (photo) => set({ photo }),
   setTime: (time) => set({ time }),

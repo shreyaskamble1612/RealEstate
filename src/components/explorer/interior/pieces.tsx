@@ -1,0 +1,974 @@
+"use client";
+/**
+ * Furniture & fittings. Every piece is modelled at the origin with its FRONT facing +z and its back at -depth/2,
+ * so it can be pushed against any wall with <At>.
+ */
+import { rng } from "../world/noise";
+import { M, B, Cy, Sp, Tor, Plane, curtainGeo, frondGeo, type V3 } from "./kit";
+
+const DARK_WOOD = "#4a3324";
+const OAK = "#a07650";
+const WALNUT = "#6b4a33";
+
+/* ================================================================== living */
+
+export function Sofa({ len = 2.2, color = "#8d9097", accent = "#b9774a" }: { len?: number; color?: string; accent?: string }) {
+  const D = 0.92;
+  const fab = M.fabric(color);
+  const n = len > 1.6 ? 3 : len > 1.1 ? 2 : 1;
+  const cw = (len - 0.36) / n;
+  const legs = M.wood(DARK_WOOD);
+  return (
+    <group>
+      {[-1, 1].map((sx) => [-1, 1].map((sz) => <Cy key={`${sx}${sz}`} p={[sx * (len / 2 - 0.08), 0.05, sz * (D / 2 - 0.08)]} rt={0.022} rb={0.016} h={0.1} m={legs} seg={8} />))}
+      <B p={[0, 0.22, 0]} s={[len, 0.24, D]} r={0.04} m={fab} />
+      <B p={[0, 0.5, -D / 2 + 0.06]} s={[len, 0.58, 0.12]} r={0.04} m={fab} />
+      {Array.from({ length: n }).map((_, i) => {
+        const x = -len / 2 + 0.18 + cw * (i + 0.5);
+        return (
+          <group key={i}>
+            <B p={[x, 0.42, 0.07]} s={[cw - 0.015, 0.17, D - 0.26]} r={0.06} m={fab} />
+            <B p={[x, 0.66, -D / 2 + 0.2]} s={[cw - 0.025, 0.44, 0.2]} r={0.08} m={fab} rot={[-0.13, 0, 0]} />
+          </group>
+        );
+      })}
+      {[-1, 1].map((sx) => (
+        <B key={sx} p={[sx * (len / 2 - 0.09), 0.41, 0]} s={[0.18, 0.4, D]} r={0.07} m={fab} />
+      ))}
+      {n > 1 && (
+        <>
+          <B p={[-len / 2 + 0.42, 0.64, -0.14]} s={[0.42, 0.4, 0.12]} r={0.07} m={M.fabric(accent)} rot={[-0.3, 0.35, 0.05]} />
+          <B p={[len / 2 - 0.42, 0.64, -0.14]} s={[0.42, 0.4, 0.12]} r={0.07} m={M.fabric("#e4dccd")} rot={[-0.3, -0.35, -0.05]} />
+        </>
+      )}
+    </group>
+  );
+}
+
+export function CoffeeTable({ w = 1.1, d = 0.6 }: { w?: number; d?: number }) {
+  const legs = M.blackMetal();
+  return (
+    <group>
+      <B p={[0, 0.41, 0]} s={[w, 0.035, d]} r={0.012} m={M.marble()} />
+      <B p={[0, 0.12, 0]} s={[w - 0.08, 0.02, d - 0.08]} m={M.wood(WALNUT)} />
+      {[-1, 1].map((sx) => [-1, 1].map((sz) => <Cy key={`${sx}${sz}`} p={[sx * (w / 2 - 0.05), 0.2, sz * (d / 2 - 0.05)]} rt={0.012} h={0.4} m={legs} seg={8} />))}
+      {/* books, vase, bowl */}
+      <B p={[-w / 4, 0.44, 0.05]} s={[0.26, 0.03, 0.19]} m={M.plain("#2f4858")} rot={[0, 0.2, 0]} />
+      <B p={[-w / 4, 0.47, 0.05]} s={[0.22, 0.025, 0.16]} m={M.plain("#c2703d")} rot={[0, 0.05, 0]} />
+      <Cy p={[w / 4, 0.5, -0.05]} rt={0.04} rb={0.06} h={0.16} m={M.ceramic()} />
+      <Cy p={[w / 4 - 0.18, 0.445, 0.1]} rt={0.09} rb={0.05} h={0.04} m={M.wood(OAK)} />
+      <Sp p={[w / 4 - 0.18, 0.48, 0.1]} r={0.035} m={M.plain("#d6452f", 0.5)} />
+      <Sp p={[w / 4 - 0.14, 0.48, 0.12]} r={0.035} m={M.plain("#e8b23a", 0.5)} />
+    </group>
+  );
+}
+
+export function Rug({ w, d, v = 0 }: { w: number; d: number; v?: number }) {
+  return <B p={[0, 0.006, 0]} s={[w, 0.01, d]} m={M.rug(v)} />;
+}
+
+export function TVUnit({ w = 2.2, night }: { w?: number; night: boolean }) {
+  const cw = Math.min(w * 0.85, 2);
+  const lam = M.lam("#d8cfc2");
+  return (
+    <group>
+      {/* fluted wooden wall panel */}
+      <B p={[0, 1.3, -0.215]} s={[w, 2.5, 0.03]} m={M.wood("#5d4330")} />
+      {Array.from({ length: Math.floor(w / 0.08) }).map((_, i) => (
+        <B key={i} p={[-w / 2 + 0.04 + i * 0.08, 1.3, -0.192]} s={[0.04, 2.5, 0.018]} m={M.wood("#6e5038")} />
+      ))}
+      {/* floating console */}
+      <B p={[0, 0.32, -0.02]} s={[cw, 0.34, 0.4]} r={0.012} m={lam} />
+      {[0, 1, 2].map((i) => {
+        const x = -cw / 2 + (cw / 3) * (i + 0.5);
+        return (
+          <group key={i}>
+            <B p={[x, 0.32, 0.182]} s={[cw / 3 - 0.012, 0.31, 0.01]} m={i === 1 ? M.wood(OAK) : lam} />
+            <B p={[x, 0.43, 0.192]} s={[0.22, 0.012, 0.012]} m={M.blackMetal()} />
+          </group>
+        );
+      })}
+      {/* 55" TV */}
+      <B p={[0, 1.32, -0.17]} s={[1.24, 0.72, 0.03]} r={0.008} m={M.blackGlass()} />
+      <Plane p={[0, 1.32, -0.154]} w={1.2} h={0.68} m={M.screen(0, night)} />
+      <B p={[0, 0.515, -0.05]} s={[0.9, 0.06, 0.08]} r={0.02} m={M.blackMetal()} />
+      {/* decor */}
+      <Cy p={[cw / 2 - 0.15, 0.58, 0]} rt={0.05} rb={0.07} h={0.18} m={M.ceramic()} />
+      <B p={[-cw / 2 + 0.25, 0.505, 0.02]} s={[0.24, 0.03, 0.18]} m={M.plain("#3a5a40")} />
+      <B p={[-cw / 2 + 0.25, 0.535, 0.02]} s={[0.2, 0.03, 0.15]} m={M.plain("#d4a373")} />
+      <PottedPlant kind="snake" size={0.55} p={[cw / 2 - 0.45, 0.49, 0]} />
+    </group>
+  );
+}
+
+export function WallArt({ w = 1.0, h = 0.7, v = 0 }: { w?: number; h?: number; v?: number }) {
+  return (
+    <group>
+      <B p={[0, 0, 0]} s={[w + 0.06, h + 0.06, 0.03]} m={M.wood("#2b221c")} />
+      <Plane p={[0, 0, 0.0155]} w={w} h={h} m={M.art(v)} />
+    </group>
+  );
+}
+
+/* ================================================================== dining */
+
+export function DiningChair({ fabric = "#c9b79c" }: { fabric?: string }) {
+  const w = M.wood(WALNUT);
+  return (
+    <group>
+      <B p={[0, 0.46, 0]} s={[0.44, 0.06, 0.44]} r={0.025} m={M.fabric(fabric)} />
+      {[-1, 1].map((sx) => [-1, 1].map((sz) => <B key={`${sx}${sz}`} p={[sx * 0.19, 0.22, sz * 0.19]} s={[0.035, 0.44, 0.035]} m={w} />))}
+      {[-1, 1].map((sx) => (
+        <B key={sx} p={[sx * 0.19, 0.72, -0.2]} s={[0.035, 0.5, 0.035]} m={w} rot={[-0.08, 0, 0]} />
+      ))}
+      <B p={[0, 0.8, -0.215]} s={[0.4, 0.3, 0.035]} r={0.015} m={M.fabric(fabric)} rot={[-0.08, 0, 0]} />
+    </group>
+  );
+}
+
+export function DiningSet({ seats = 6, night }: { seats?: 4 | 6; night: boolean }) {
+  const len = seats === 6 ? 1.8 : 1.3;
+  const w = M.wood(WALNUT);
+  const side = seats === 6 ? [-0.55, 0, 0.55] : [-0.33, 0.33];
+  return (
+    <group>
+      <B p={[0, 0.75, 0]} s={[len, 0.045, 0.92]} r={0.012} m={M.wood("#7a553a")} />
+      <B p={[0, 0.69, 0]} s={[len - 0.14, 0.08, 0.8]} m={w} />
+      {[-1, 1].map((sx) => [-1, 1].map((sz) => <B key={`${sx}${sz}`} p={[sx * (len / 2 - 0.1), 0.36, sz * 0.36]} s={[0.07, 0.72, 0.07]} m={w} />))}
+      {side.map((x) => (
+        <group key={x}>
+          <group position={[x, 0, -0.62]}>
+            <DiningChair />
+          </group>
+          <group position={[x, 0, 0.62]} rotation={[0, Math.PI, 0]}>
+            <DiningChair />
+          </group>
+        </group>
+      ))}
+      {/* table runner, fruit bowl, glasses */}
+      <B p={[0, 0.775, 0]} s={[len * 0.72, 0.004, 0.32]} m={M.fabric("#b8865b")} />
+      <Cy p={[0, 0.8, 0]} rt={0.16} rb={0.08} h={0.07} m={M.ceramic()} />
+      {(
+        [
+          [0.05, 0.84, 0.02, "#d6452f"],
+          [-0.06, 0.84, -0.03, "#e8b23a"],
+          [0.0, 0.85, -0.07, "#7fa33b"],
+          [-0.02, 0.88, 0.03, "#e07a1f"],
+        ] as [number, number, number, string][]
+      ).map(([x, y, z, c], i) => (
+        <Sp key={i} p={[x, y, z]} r={0.045} m={M.plain(c, 0.45)} />
+      ))}
+      {side.map((x) => (
+        <group key={`g${x}`}>
+          <Cy p={[x, 0.83, -0.3]} rt={0.035} rb={0.03} h={0.11} m={M.glass()} />
+          <Cy p={[x, 0.83, 0.3]} rt={0.035} rb={0.03} h={0.11} m={M.glass()} />
+        </group>
+      ))}
+      {/* pendant lights */}
+      {(seats === 6 ? [-0.45, 0.45] : [0]).map((x) => (
+        <group key={`p${x}`}>
+          <Cy p={[x, 2.3, 0]} rt={0.004} h={1.2} m={M.blackMetal()} seg={6} />
+          <Cy p={[x, 1.66, 0]} rt={0.05} rb={0.2} h={0.18} m={M.blackMetal()} open />
+          <Sp p={[x, 1.6, 0]} r={0.05} m={M.lamp(night)} />
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/* ================================================================== bedroom */
+
+export function Bed({ w = 1.8, len = 2.05, duvet = "#8c6d5a" }: { w?: number; len?: number; duvet?: string }) {
+  const frame = M.wood(WALNUT);
+  const white = M.fabric("#f1eee8");
+  return (
+    <group>
+      <B p={[0, 0.17, 0]} s={[w + 0.08, 0.26, len + 0.04]} r={0.02} m={frame} />
+      <B p={[0, 0.41, 0.02]} s={[w - 0.04, 0.24, len - 0.06]} r={0.07} m={white} />
+      {/* duvet folded back with side drape */}
+      <B p={[0, 0.555, 0.22]} s={[w + 0.03, 0.08, len * 0.7]} r={0.04} m={M.fabric(duvet)} />
+      {[-1, 1].map((s) => (
+        <B key={s} p={[s * (w / 2 + 0.01), 0.42, 0.22]} s={[0.03, 0.26, len * 0.7]} r={0.012} m={M.fabric(duvet)} />
+      ))}
+      <B p={[0, 0.605, len / 2 - 0.28]} s={[w + 0.05, 0.04, 0.38]} r={0.02} m={M.fabric("#d9c7a8")} />
+      {/* pillows & cushion */}
+      {[-1, 1].map((s) => (
+        <B key={`p${s}`} p={[(s * w) / 4.2, 0.62, -len / 2 + 0.3]} s={[w / 2 - 0.1, 0.15, 0.42]} r={0.07} m={white} rot={[-0.35, 0, 0]} />
+      ))}
+      <B p={[0, 0.64, -len / 2 + 0.55]} s={[0.46, 0.32, 0.11]} r={0.05} m={M.fabric("#b9774a")} rot={[-0.3, 0, 0]} />
+      {/* upholstered headboard */}
+      <B p={[0, 0.78, -len / 2 - 0.05]} s={[w + 0.34, 1.12, 0.1]} r={0.04} m={M.fabric("#a89c8c")} />
+      {Array.from({ length: 5 }).map((_, i) => (
+        <B key={`h${i}`} p={[-w / 2 + (w / 4) * i, 0.78, -len / 2 + 0.002]} s={[0.012, 1.0, 0.01]} m={M.fabric("#958a7b")} />
+      ))}
+    </group>
+  );
+}
+
+export function Nightstand({ night }: { night: boolean }) {
+  return (
+    <group>
+      <B p={[0, 0.26, 0]} s={[0.46, 0.5, 0.4]} r={0.012} m={M.wood(WALNUT)} />
+      <B p={[0, 0.34, 0.201]} s={[0.4, 0.15, 0.006]} m={M.wood(OAK)} />
+      <B p={[0, 0.34, 0.21]} s={[0.12, 0.012, 0.012]} m={M.chrome()} />
+      <Cy p={[-0.06, 0.6, -0.03]} rt={0.04} rb={0.065} h={0.2} m={M.ceramic()} />
+      <Cy p={[-0.06, 0.8, -0.03]} rt={0.1} rb={0.14} h={0.2} m={M.shade(night)} open />
+      <B p={[0.12, 0.525, 0.08]} s={[0.08, 0.008, 0.15]} m={M.blackGlass()} rot={[0, 0.3, 0]} />
+    </group>
+  );
+}
+
+export function Wardrobe({ w = 1.8, color = "#e3dbcf" }: { w?: number; color?: string }) {
+  const n = Math.max(2, Math.round(w / 0.55));
+  const pw = w / n;
+  const body = M.lam(color);
+  return (
+    <group>
+      <B p={[0, 1.1, 0]} s={[w, 2.2, 0.6]} m={body} />
+      {Array.from({ length: n }).map((_, i) => {
+        const x = -w / 2 + pw * (i + 0.5);
+        const hx = i % 2 === 0 ? x + pw / 2 - 0.06 : x - pw / 2 + 0.06;
+        return (
+          <group key={i}>
+            <B p={[x, 0.95, 0.302]} s={[pw - 0.008, 1.8, 0.012]} m={i === 1 && n > 2 ? M.mirror() : M.lam(color)} />
+            <B p={[x, 2.04, 0.302]} s={[pw - 0.008, 0.28, 0.012]} m={M.lam(color)} />
+            <B p={[hx, 1.05, 0.315]} s={[0.014, 0.38, 0.018]} m={M.chrome()} />
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+export function StudyDesk({ night, w = 1.2 }: { night: boolean; w?: number }) {
+  const top = M.wood(OAK);
+  return (
+    <group>
+      <B p={[0, 0.74, 0]} s={[w, 0.035, 0.55]} m={top} />
+      <B p={[-w / 2 + 0.02, 0.37, 0]} s={[0.03, 0.74, 0.55]} m={top} />
+      <B p={[w / 2 - 0.2, 0.37, 0]} s={[0.38, 0.74, 0.53]} m={M.lam("#ece6db")} />
+      {[0.2, 0.45].map((y) => (
+        <B key={y} p={[w / 2 - 0.2, y, 0.27]} s={[0.12, 0.012, 0.012]} m={M.chrome()} />
+      ))}
+      {/* laptop */}
+      <B p={[-0.1, 0.765, 0.05]} s={[0.34, 0.015, 0.24]} r={0.006} m={M.plain("#b8bcc0", 0.3, 0.7)} />
+      <B p={[-0.1, 0.885, -0.07]} s={[0.34, 0.23, 0.01]} r={0.006} m={M.plain("#b8bcc0", 0.3, 0.7)} rot={[-0.25, 0, 0]} />
+      <Plane p={[-0.1, 0.885, -0.064]} w={0.31} h={0.2} m={M.screen(1, night)} rot={[-0.25, 0, 0]} />
+      {/* desk lamp */}
+      <Cy p={[w / 2 - 0.15, 0.77, -0.15]} rt={0.06} h={0.02} m={M.blackMetal()} />
+      <Cy p={[w / 2 - 0.15, 0.95, -0.15]} rt={0.008} h={0.36} m={M.blackMetal()} seg={6} />
+      <Cy p={[w / 2 - 0.2, 1.12, -0.1]} rt={0.03} rb={0.07} h={0.1} m={M.blackMetal()} rot={[0.4, 0, 0.3]} open />
+      <Sp p={[w / 2 - 0.21, 1.08, -0.08]} r={0.025} m={M.lamp(night)} />
+      <group position={[-0.1, 0, 0.55]} rotation={[0, Math.PI, 0]}>
+        <OfficeChair />
+      </group>
+    </group>
+  );
+}
+
+export function Dresser() {
+  return (
+    <group>
+      <B p={[0, 0.4, 0]} s={[1.0, 0.8, 0.45]} r={0.01} m={M.wood(WALNUT)} />
+      {[0.2, 0.42, 0.64].map((y) => (
+        <group key={y}>
+          <B p={[0, y, 0.228]} s={[0.94, 0.19, 0.006]} m={M.wood(OAK)} />
+          <B p={[0, y, 0.236]} s={[0.16, 0.012, 0.012]} m={M.chrome()} />
+        </group>
+      ))}
+      <B p={[0, 1.4, -0.2]} s={[0.7, 0.95, 0.03]} r={0.02} m={M.wood("#2b221c")} />
+      <B p={[0, 1.4, -0.18]} s={[0.62, 0.87, 0.01]} r={0.015} m={M.mirror()} />
+      <Cy p={[0.3, 0.86, 0.05]} rt={0.025} h={0.12} m={M.plain("#d8a7b1", 0.3)} />
+      <Cy p={[0.22, 0.85, 0.08]} rt={0.02} h={0.09} m={M.plain("#f0e6d2", 0.3)} />
+    </group>
+  );
+}
+
+export function CeilingFan({ y = 2.9 }: { y?: number }) {
+  const w = M.wood("#5a3f2c");
+  return (
+    <group position={[0, y, 0]}>
+      <Cy p={[0, -0.14, 0]} rt={0.012} h={0.28} m={M.plain("#e8e4dc", 0.4)} seg={8} />
+      <Cy p={[0, -0.32, 0]} rt={0.11} rb={0.09} h={0.12} m={M.plain("#e8e4dc", 0.35)} />
+      {[0, 1, 2].map((i) => (
+        <group key={i} rotation={[0, (i * Math.PI * 2) / 3 + 0.3, 0]}>
+          <B p={[0.42, -0.33, 0]} s={[0.62, 0.012, 0.12]} r={0.005} m={w} rot={[0.08, 0, 0]} />
+        </group>
+      ))}
+    </group>
+  );
+}
+
+export function DownLight({ night }: { night: boolean }) {
+  return <Cy p={[0, 2.885, 0]} rt={0.07} h={0.01} m={M.lamp(night, "#fff6e4")} />;
+}
+
+/* ================================================================== kitchen */
+
+/** a straight counter run of length `len` (back against the wall) */
+export function KitchenRun({ len, sinkAt, hobAt, fridgeGap = 0, color = "#7f8f86", night, uppers = true, extras = true }: { len: number; sinkAt?: number; hobAt?: number; fridgeGap?: number; color?: string; night: boolean; uppers?: boolean; extras?: boolean }) {
+  const n = Math.max(1, Math.round(len / 0.6));
+  const pw = len / n;
+  const shutter = M.lam(color);
+  const carcass = M.lam("#e8e2d6");
+  const upperSegs: [number, number][] = [];
+  {
+    let cur = -len / 2;
+    if (hobAt !== undefined) {
+      if (hobAt - 0.45 > cur) upperSegs.push([cur, hobAt - 0.45]);
+      cur = hobAt + 0.45;
+    }
+    if (len / 2 > cur) upperSegs.push([cur, len / 2]);
+  }
+  return (
+    <group>
+      <B p={[0, 0.05, 0.02]} s={[len, 0.1, 0.54]} m={M.plain("#2a2a2c")} />
+      <B p={[0, 0.48, -0.01]} s={[len, 0.76, 0.58]} m={carcass} />
+      {Array.from({ length: n }).map((_, i) => {
+        const x = -len / 2 + pw * (i + 0.5);
+        return (
+          <group key={i}>
+            <B p={[x, 0.48, 0.283]} s={[pw - 0.008, 0.74, 0.016]} m={shutter} />
+            <B p={[x, 0.82, 0.295]} s={[pw * 0.6, 0.014, 0.014]} m={M.chrome()} />
+          </group>
+        );
+      })}
+      <B p={[0, 0.88, 0.01]} s={[len + 0.02, 0.04, 0.62]} m={M.granite()} />
+      {/* dado tiles */}
+      <B p={[0, 1.25, -0.29]} s={[len, 0.7, 0.01]} m={M.lam("#d9cdb7")} />
+      {Array.from({ length: Math.floor(len / 0.1) }).map((_, i) => (
+        <B key={`t${i}`} p={[-len / 2 + i * 0.1 + 0.1, 1.25, -0.284]} s={[0.004, 0.7, 0.002]} m={M.plain("#b8ab95")} />
+      ))}
+      {[0.95, 1.1, 1.25, 1.4, 1.55].map((y) => (
+        <B key={`ty${y}`} p={[0, y, -0.284]} s={[len, 0.004, 0.002]} m={M.plain("#b8ab95")} />
+      ))}
+      {/* upper cabinets */}
+      {uppers && upperSegs.map(([a, b], k) => {
+        const L = b - a;
+        if (L < 0.3) return null;
+        const m = Math.max(1, Math.round(L / 0.5));
+        return (
+          <group key={`u${k}`}>
+            <B p={[(a + b) / 2, 1.95, -0.12]} s={[L, 0.7, 0.35]} m={carcass} />
+            {Array.from({ length: m }).map((_, i) => {
+              const x = a + (L / m) * (i + 0.5);
+              return (
+                <group key={i}>
+                  <B p={[x, 1.95, 0.057]} s={[L / m - 0.008, 0.68, 0.014]} m={i % 2 ? shutter : M.lam("#efe9df")} />
+                  <B p={[x, 1.63, 0.068]} s={[L / m - 0.12, 0.012, 0.012]} m={M.chrome()} />
+                </group>
+              );
+            })}
+            <B p={[(a + b) / 2, 1.59, -0.02]} s={[L - 0.05, 0.015, 0.03]} m={M.lamp(night, "#fff4dc")} />
+          </group>
+        );
+      })}
+      {sinkAt !== undefined && (
+        <group position={[sinkAt, 0, 0]}>
+          <B p={[0, 0.902, 0.02]} s={[0.66, 0.004, 0.46]} r={0.002} m={M.steel()} />
+          <B p={[-0.08, 0.903, 0.03]} s={[0.4, 0.004, 0.36]} r={0.002} m={M.plain("#6f7377", 0.25, 0.9)} />
+          <Cy p={[0.18, 0.99, -0.17]} rt={0.016} h={0.18} m={M.chrome()} />
+          <Tor p={[0.18, 1.08, -0.11]} R={0.06} t={0.012} m={M.chrome()} rot={[0, Math.PI / 2, 0]} arc={Math.PI} />
+          <Cy p={[0.24, 0.94, 0.12]} rt={0.03} h={0.1} m={M.plain("#3f7fbf", 0.3)} />
+        </group>
+      )}
+      {hobAt !== undefined && (
+        <group position={[hobAt, 0, 0]}>
+          <B p={[0, 0.906, 0.02]} s={[0.72, 0.012, 0.5]} r={0.004} m={M.blackGlass()} />
+          {(
+            [
+              [-0.2, -0.1],
+              [0.2, -0.1],
+              [0, 0.12],
+            ] as [number, number][]
+          ).map(([x, z], i) => (
+            <group key={i}>
+              <Tor p={[x, 0.915, z]} R={0.07} t={0.01} m={M.plain("#2f2f31", 0.4, 0.6)} rot={[Math.PI / 2, 0, 0]} />
+              <Cy p={[x, 0.917, z]} rt={0.035} h={0.012} m={M.plain("#3a3a3c", 0.4, 0.6)} />
+            </group>
+          ))}
+          {/* steel kadhai & pressure cooker */}
+          <Cy p={[-0.2, 0.96, -0.1]} rt={0.15} rb={0.08} h={0.09} m={M.steel()} open />
+          <Cy p={[0.2, 1.0, -0.1]} rt={0.11} h={0.17} m={M.steel()} />
+          <B p={[0.2, 1.1, 0.04]} s={[0.04, 0.025, 0.2]} m={M.plain("#1d1d1f")} />
+          {/* chimney */}
+          <B p={[0, 1.72, -0.06]} s={[0.78, 0.14, 0.5]} r={0.02} m={M.steel()} />
+          <B p={[0, 1.65, 0.12]} s={[0.7, 0.02, 0.1]} m={M.blackGlass()} />
+          <B p={[0, 2.3, -0.17]} s={[0.3, 1.0, 0.26]} m={M.steel()} />
+        </group>
+      )}
+      {/* microwave & jars at the free end */}
+      {(() => {
+        const ends = [-len / 2 + 0.35, len / 2 - 0.35].filter((x) => (sinkAt === undefined || Math.abs(x - sinkAt) > 0.6) && (hobAt === undefined || Math.abs(x - hobAt) > 0.65));
+        if (!extras || !ends.length || len < 1.4) return null;
+        const x = ends[0];
+        return (
+          <group position={[x, 0, 0]}>
+            <B p={[0, 1.06, -0.06]} s={[0.5, 0.3, 0.38]} r={0.015} m={M.plain("#2a2b2e", 0.3, 0.4)} />
+            <B p={[-0.05, 1.06, 0.131]} s={[0.32, 0.22, 0.004]} m={M.blackGlass()} />
+            {[-0.18, -0.08, 0.02].map((dx, i) => (
+              <Cy key={i} p={[dx, 0.97, 0.2]} rt={0.045} h={0.13} m={M.glass()} />
+            ))}
+          </group>
+        );
+      })()}
+      {fridgeGap > 0 && null}
+    </group>
+  );
+}
+
+export function Fridge() {
+  return (
+    <group>
+      <B p={[0, 0.92, 0]} s={[0.72, 1.84, 0.68]} r={0.03} m={M.plain("#b9bdc1", 0.28, 0.75)} />
+      <B p={[0, 1.24, 0.342]} s={[0.7, 0.008, 0.006]} m={M.plain("#3a3b3d")} />
+      <B p={[0.3, 1.5, 0.36]} s={[0.02, 0.4, 0.03]} m={M.chrome()} />
+      <B p={[0.3, 0.85, 0.36]} s={[0.02, 0.36, 0.03]} m={M.chrome()} />
+      <B p={[-0.15, 1.5, 0.343]} s={[0.12, 0.18, 0.004]} m={M.blackGlass()} />
+    </group>
+  );
+}
+
+/* ================================================================== bathroom */
+
+export function WC() {
+  const c = M.ceramic();
+  return (
+    <group>
+      <B p={[0, 1.0, -0.3]} s={[0.24, 0.16, 0.015]} r={0.01} m={M.chrome()} />
+      <B p={[0, 0.42, -0.24]} s={[0.4, 0.42, 0.14]} r={0.05} m={c} />
+      <group position={[0, 0.2, 0.02]} scale={[1, 1, 1.35]}>
+        <Cy p={[0, 0, 0]} rt={0.18} rb={0.13} h={0.4} m={c} seg={28} />
+      </group>
+      <group position={[0, 0.415, 0.03]} scale={[1, 1, 1.3]}>
+        <Tor p={[0, 0, 0]} R={0.15} t={0.025} m={c} rot={[Math.PI / 2, 0, 0]} />
+      </group>
+      <B p={[0, 0.66, -0.17]} s={[0.36, 0.46, 0.03]} r={0.1} m={c} rot={[-0.15, 0, 0]} />
+      {/* health faucet (very Indian) */}
+      <Cy p={[0.3, 0.55, -0.29]} rt={0.02} h={0.06} m={M.chrome()} rot={[Math.PI / 2, 0, 0]} />
+      <B p={[0.3, 0.5, -0.27]} s={[0.025, 0.12, 0.025]} r={0.01} m={M.chrome()} />
+    </group>
+  );
+}
+
+export function Vanity({ night, w = 0.7 }: { night: boolean; w?: number }) {
+  return (
+    <group>
+      <B p={[0, 0.55, 0]} s={[w, 0.42, 0.46]} r={0.01} m={M.wood("#7a553a")} />
+      <B p={[0, 0.55, 0.232]} s={[w - 0.02, 0.005, 0.004]} m={M.plain("#3d2b1f")} />
+      <B p={[0, 0.81, 0]} s={[w - 0.08, 0.12, 0.42]} r={0.05} m={M.ceramic()} />
+      <B p={[0, 0.871, 0.02]} s={[w - 0.22, 0.004, 0.3]} r={0.002} m={M.plain("#dfe3e4", 0.15)} />
+      <Cy p={[0, 0.93, -0.16]} rt={0.016} h={0.12} m={M.chrome()} />
+      <B p={[0, 0.98, -0.11]} s={[0.022, 0.022, 0.1]} r={0.008} m={M.chrome()} />
+      <B p={[0, 1.55, -0.215]} s={[w - 0.08, 0.78, 0.015]} r={0.01} m={M.mirror()} />
+      <B p={[0, 1.99, -0.19]} s={[w - 0.2, 0.035, 0.05]} r={0.01} m={M.lamp(night, "#fff6e4")} />
+      <Cy p={[w / 2 - 0.1, 0.92, 0.05]} rt={0.025} h={0.1} m={M.plain("#5fa8a0", 0.3)} />
+      <Cy p={[w / 2 - 0.16, 0.91, 0.1]} rt={0.02} h={0.08} m={M.plain("#f2efe8", 0.3)} />
+    </group>
+  );
+}
+
+export function ShowerZone({ w, d, night }: { w: number; d: number; night: boolean }) {
+  return (
+    <group>
+      {/* glass screen along the open side */}
+      <B p={[0, 1.0, d / 2]} s={[w, 2.0, 0.01]} m={M.glass()} />
+      <B p={[0, 2.0, d / 2]} s={[w, 0.02, 0.03]} m={M.chrome()} />
+      {/* rain shower & mixer on the back wall */}
+      <B p={[0, 2.12, -d / 2 + 0.2]} s={[0.02, 0.02, 0.4]} m={M.chrome()} />
+      <Cy p={[0, 2.1, -d / 2 + 0.38]} rt={0.11} h={0.015} m={M.chrome()} />
+      <Cy p={[0, 1.05, -d / 2 + 0.01]} rt={0.05} h={0.02} m={M.chrome()} rot={[Math.PI / 2, 0, 0]} />
+      <B p={[0, 1.05, -d / 2 + 0.05]} s={[0.1, 0.02, 0.05]} m={M.chrome()} />
+      {/* bucket & mug */}
+      <Cy p={[w / 2 - 0.25, 0.16, 0]} rt={0.17} rb={0.13} h={0.32} m={M.plain("#2c6fb0", 0.4)} open />
+      <Cy p={[w / 2 - 0.25, 0.04, 0]} rt={0.13} h={0.08} m={M.plain("#2c6fb0", 0.4)} />
+      <Tor p={[w / 2 - 0.25, 0.32, 0]} R={0.16} t={0.008} m={M.plain("#2c6fb0", 0.4)} rot={[0, 0, 0]} arc={Math.PI} />
+      <Cy p={[w / 2 - 0.55, 0.06, 0.05]} rt={0.06} rb={0.05} h={0.12} m={M.plain("#e8b23a", 0.4)} />
+      <Sp p={[0, 1.6, -d / 2 + 0.05]} r={0.001} m={M.lamp(night)} />
+    </group>
+  );
+}
+
+export function TowelRail({ color = "#4f8a8b" }: { color?: string }) {
+  return (
+    <group>
+      <B p={[0, 1.3, -0.04]} s={[0.6, 0.02, 0.02]} m={M.chrome()} />
+      <B p={[0, 1.08, -0.02]} s={[0.42, 0.46, 0.035]} r={0.015} m={M.fabric(color)} />
+    </group>
+  );
+}
+
+/* ================================================================== plants */
+
+export function PottedPlant({ kind = "bushy", size = 1, p = [0, 0, 0], pot = "ceramic", flowers }: { kind?: "bushy" | "snake" | "areca" | "flower" | "money"; size?: number; p?: V3; pot?: "ceramic" | "terracotta" | "black"; flowers?: string }) {
+  const s = size;
+  const r = rng(Math.floor((p[0] * 31 + p[2] * 17 + s * 7) * 100) + 3);
+  const potM = pot === "terracotta" ? M.terracotta() : pot === "black" ? M.plain("#2b2b2d", 0.5) : M.ceramic();
+  const potH = 0.34 * s, potR = 0.17 * s;
+  const top = potH;
+  return (
+    <group position={p}>
+      <Cy p={[0, potH / 2, 0]} rt={potR} rb={potR * 0.75} h={potH} m={potM} />
+      <Tor p={[0, potH, 0]} R={potR} t={0.012 * s + 0.004} m={potM} rot={[Math.PI / 2, 0, 0]} />
+      <Cy p={[0, potH - 0.02, 0]} rt={potR * 0.95} h={0.01} m={M.soil()} />
+      {kind === "snake" &&
+        Array.from({ length: 9 }).map((_, i) => {
+          const a = (i / 9) * Math.PI * 2;
+          const h = (0.55 + r() * 0.45) * s;
+          return <B key={i} p={[Math.cos(a) * potR * 0.4, top + h / 2, Math.sin(a) * potR * 0.4]} s={[0.055 * s, h, 0.008]} m={M.plain(i % 2 ? "#3e6b35" : "#4f7d3c", 0.6)} rot={[Math.sin(a) * 0.18, a, Math.cos(a) * 0.18]} />;
+        })}
+      {kind === "areca" &&
+        Array.from({ length: 8 }).map((_, i) => {
+          const a = (i / 8) * Math.PI * 2 + r();
+          const L = (0.8 + r() * 0.4) * s;
+          return (
+            <group key={i} position={[0, top + 0.25 * s * r(), 0]} rotation={[0, a, 0]}>
+              <B p={[0, 0.2 * s, 0]} s={[0.015, 0.4 * s, 0.015]} m={M.plain("#6b7a3a")} />
+              <mesh geometry={frondGeo(L)} material={M.frond()} position={[0, 0.35 * s, 0]} rotation={[0, 0, 0.6 + r() * 0.4]} />
+            </group>
+          );
+        })}
+      {(kind === "bushy" || kind === "flower" || kind === "money") &&
+        Array.from({ length: kind === "money" ? 10 : 16 }).map((_, i) => {
+          const a = r() * Math.PI * 2, rr = r() * 0.18 * s;
+          const y = top + (0.12 + r() * 0.42) * s;
+          return <Plane key={i} p={[Math.cos(a) * rr, y, Math.sin(a) * rr]} w={0.38 * s} h={0.38 * s} m={M.leaves(kind === "money" ? 1 : 2)} rot={[r() * 3, r() * 3, r() * 3]} />;
+        })}
+      {kind === "flower" &&
+        Array.from({ length: 10 }).map((_, i) => {
+          const a = r() * Math.PI * 2, rr = 0.08 + r() * 0.12 * s;
+          return <Sp key={`f${i}`} p={[Math.cos(a) * rr, top + (0.3 + r() * 0.25) * s, Math.sin(a) * rr]} r={0.035 * s} m={M.plain(flowers ?? "#e8731f", 0.6)} />;
+        })}
+    </group>
+  );
+}
+
+/* ================================================================== doors, curtains, foyer, utility, balcony */
+
+/** door frame + leaf swung open (hinge at local x=-w/2, opening into +z) */
+export function Door({ w = 0.9, h = 2.1, open = 1.4, color = "#8a6243", main = false }: { w?: number; h?: number; open?: number; color?: string; main?: boolean }) {
+  const frame = M.wood("#3f2c20");
+  return (
+    <group>
+      <B p={[-w / 2 - 0.03, h / 2, 0]} s={[0.06, h, 0.27]} m={frame} />
+      <B p={[w / 2 + 0.03, h / 2, 0]} s={[0.06, h, 0.27]} m={frame} />
+      <B p={[0, h + 0.03, 0]} s={[w + 0.12, 0.06, 0.27]} m={frame} />
+      <group position={[-w / 2, 0, 0.04]} rotation={[0, -open, 0]}>
+        <B p={[w / 2, h / 2, 0]} s={[w - 0.01, h - 0.01, main ? 0.05 : 0.035]} m={M.wood(color)} />
+        {main && <B p={[w / 2, h / 2, 0.028]} s={[w - 0.2, h - 0.3, 0.005]} m={M.wood("#5d4330")} />}
+        <B p={[w - 0.08, 1.0, 0.035]} s={[0.12, 0.02, 0.025]} m={M.chrome()} />
+        <B p={[w - 0.08, 1.0, -0.035]} s={[0.12, 0.02, 0.025]} m={M.chrome()} />
+      </group>
+    </group>
+  );
+}
+
+/** sliding glass door to the balcony: two framed panels, one slid open */
+export function SlidingDoor({ w, h = 2.3 }: { w: number; h?: number }) {
+  const fr = M.plain("#3a3a3d", 0.4, 0.6);
+  const pw = w / 2 + 0.03;
+  return (
+    <group>
+      <B p={[0, h + 0.02, 0]} s={[w, 0.05, 0.1]} m={fr} />
+      <B p={[0, 0.015, 0]} s={[w, 0.03, 0.1]} m={fr} />
+      {[
+        [-w / 4 + 0.02, -0.025],
+        [-w / 4 + 0.1, 0.025],
+      ].map(([x, z], i) => (
+        <group key={i} position={[x, 0, z]}>
+          <B p={[0, h / 2, 0]} s={[pw, h, 0.012]} m={M.glass()} />
+          <B p={[-pw / 2, h / 2, 0]} s={[0.04, h, 0.04]} m={fr} />
+          <B p={[pw / 2, h / 2, 0]} s={[0.04, h, 0.04]} m={fr} />
+          <B p={[0, h - 0.02, 0]} s={[pw, 0.04, 0.04]} m={fr} />
+          <B p={[0, 0.04, 0]} s={[pw, 0.04, 0.04]} m={fr} />
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** a pair of curtains framing a window of width w (on a wall facing +z) */
+export function Curtains({ w, h = 2.55, color = "#d9cbb5" }: { w: number; h?: number; color?: string }) {
+  const m = M.fabric(color);
+  const pw = Math.min(0.55, w * 0.22);
+  return (
+    <group>
+      <Cy p={[0, h + 0.05, 0.08]} rt={0.012} h={w + 0.3} m={M.blackMetal()} rot={[0, 0, Math.PI / 2]} seg={8} />
+      {[-1, 1].map((s) => (
+        <mesh key={s} geometry={curtainGeo(pw, h)} material={m} position={[s * (w / 2 - pw / 2 + 0.12), h / 2 + 0.03, 0.08]} />
+      ))}
+    </group>
+  );
+}
+
+export function ShoeCabinet({ night }: { night: boolean }) {
+  return (
+    <group>
+      <B p={[0, 0.5, 0]} s={[1.0, 0.8, 0.35]} r={0.01} m={M.wood(OAK)} />
+      {[-0.25, 0.25].map((x) => (
+        <group key={x}>
+          <B p={[x, 0.5, 0.177]} s={[0.49, 0.78, 0.006]} m={M.wood("#8f6a48")} />
+          <B p={[x + (x < 0 ? 0.2 : -0.2), 0.75, 0.185]} s={[0.012, 0.1, 0.012]} m={M.chrome()} />
+        </group>
+      ))}
+      <Cy p={[0, 1.5, -0.16]} rt={0.36} h={0.02} m={M.mirror()} rot={[Math.PI / 2, 0, 0]} seg={40} />
+      <Tor p={[0, 1.5, -0.15]} R={0.36} t={0.02} m={M.plain("#b08d57", 0.3, 0.8)} />
+      <Cy p={[0.3, 0.93, 0.02]} rt={0.09} rb={0.05} h={0.05} m={M.plain("#3a3a3c", 0.4)} />
+      <Cy p={[-0.3, 0.98, 0]} rt={0.04} rb={0.05} h={0.16} m={M.lamp(night, "#ffe2b0")} />
+    </group>
+  );
+}
+
+export function DoorMat({ w = 0.8 }: { w?: number }) {
+  return <B p={[0, 0.008, 0]} s={[w, 0.012, 0.5]} m={M.fabric("#6b4f3a")} />;
+}
+
+export function WashingMachine() {
+  return (
+    <group>
+      <B p={[0, 0.43, 0]} s={[0.6, 0.85, 0.58]} r={0.025} m={M.plain("#f2f2f0", 0.3)} />
+      <B p={[0, 0.79, 0.27]} s={[0.56, 0.1, 0.03]} r={0.01} m={M.plain("#d9dadb", 0.3)} />
+      <Cy p={[0.18, 0.79, 0.29]} rt={0.03} h={0.02} m={M.chrome()} rot={[Math.PI / 2, 0, 0]} />
+      <Tor p={[0, 0.42, 0.295]} R={0.18} t={0.022} m={M.chrome()} />
+      <Cy p={[0, 0.42, 0.29]} rt={0.17} h={0.01} m={M.plain("#30363c", 0.08, 0.2)} rot={[Math.PI / 2, 0, 0]} />
+    </group>
+  );
+}
+
+export function UtilitySink() {
+  return (
+    <group>
+      <B p={[0, 0.8, 0]} s={[0.6, 0.15, 0.45]} r={0.02} m={M.steel()} />
+      <B p={[0, 0.4, -0.15]} s={[0.06, 0.65, 0.06]} m={M.steel()} />
+      <Cy p={[0, 1.0, -0.2]} rt={0.015} h={0.2} m={M.chrome()} />
+      <Cy p={[0.4, 0.15, 0.05]} rt={0.14} rb={0.12} h={0.3} m={M.plain("#c23b3b", 0.5)} open />
+    </group>
+  );
+}
+
+export function LoungeChair({ cushion = "#d9cbb5" }: { cushion?: string }) {
+  const w = M.wood("#8a6243");
+  return (
+    <group>
+      {[-1, 1].map((sx) => (
+        <group key={sx}>
+          <B p={[sx * 0.3, 0.2, 0.05]} s={[0.05, 0.4, 0.05]} m={w} />
+          <B p={[sx * 0.3, 0.35, -0.25]} s={[0.05, 0.7, 0.05]} m={w} rot={[-0.2, 0, 0]} />
+          <B p={[sx * 0.3, 0.56, -0.05]} s={[0.06, 0.04, 0.6]} m={w} />
+        </group>
+      ))}
+      <B p={[0, 0.38, -0.02]} s={[0.56, 0.1, 0.56]} r={0.04} m={M.fabric(cushion)} />
+      <B p={[0, 0.65, -0.3]} s={[0.54, 0.46, 0.1]} r={0.04} m={M.fabric(cushion)} rot={[-0.25, 0, 0]} />
+    </group>
+  );
+}
+
+export function SideTable({ tea = true }: { tea?: boolean }) {
+  return (
+    <group>
+      <Cy p={[0, 0.5, 0]} rt={0.25} h={0.03} m={M.wood("#8a6243")} />
+      <Cy p={[0, 0.25, 0]} rt={0.025} h={0.5} m={M.blackMetal()} seg={8} />
+      <Cy p={[0, 0.01, 0]} rt={0.18} h={0.02} m={M.blackMetal()} />
+      {tea && (
+        <>
+          <Cy p={[-0.08, 0.55, 0.03]} rt={0.035} rb={0.03} h={0.07} m={M.ceramic()} />
+          <Cy p={[0.08, 0.55, -0.04]} rt={0.035} rb={0.03} h={0.07} m={M.ceramic()} />
+          <Cy p={[0.04, 0.522, 0.1]} rt={0.08} h={0.012} m={M.plain("#c9a45c", 0.3, 0.8)} />
+        </>
+      )}
+    </group>
+  );
+}
+
+/** Tulsi vrindavan: the square planter seen on most Indian balconies */
+export function Tulsi() {
+  return (
+    <group>
+      <B p={[0, 0.3, 0]} s={[0.42, 0.6, 0.42]} r={0.02} m={M.plain("#d98c3a", 0.7)} />
+      <B p={[0, 0.62, 0]} s={[0.5, 0.06, 0.5]} m={M.plain("#c0702a", 0.7)} />
+      <B p={[0, 0.3, 0.212]} s={[0.16, 0.2, 0.005]} m={M.plain("#f3e3b5", 0.7)} />
+      <PottedPlant kind="bushy" size={0.55} p={[0, 0.48, 0]} pot="terracotta" />
+    </group>
+  );
+}
+
+export function RailPlanter({ w }: { w: number }) {
+  const n = Math.max(1, Math.floor(w / 0.9));
+  const r = rng(Math.floor(w * 100));
+  const cols = ["#e8731f", "#d6252f", "#f2c12e", "#c2347a"];
+  return (
+    <group>
+      <B p={[0, 0.95, 0]} s={[w, 0.18, 0.22]} m={M.plain("#5a4232", 0.8)} />
+      {Array.from({ length: n * 4 }).map((_, i) => {
+        const x = -w / 2 + 0.1 + (i / (n * 4)) * (w - 0.2);
+        return (
+          <group key={i}>
+            <Plane p={[x, 1.14, (r() - 0.5) * 0.08]} w={0.3} h={0.3} m={M.leaves(2)} rot={[r() * 2, r() * 3, r() * 2]} />
+            {i % 2 === 0 && <Sp p={[x + 0.04, 1.2 + r() * 0.06, (r() - 0.5) * 0.1]} r={0.03} m={M.plain(cols[i % 4], 0.6)} />}
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+/* ================================================================== office */
+
+export function OfficeChair({ color = "#2b2d31", high = false }: { color?: string; high?: boolean }) {
+  const base = M.blackMetal();
+  return (
+    <group>
+      {[0, 1, 2, 3, 4].map((i) => (
+        <group key={i} rotation={[0, (i / 5) * Math.PI * 2, 0]}>
+          <B p={[0.15, 0.06, 0]} s={[0.3, 0.03, 0.04]} m={base} />
+          <Sp p={[0.29, 0.03, 0]} r={0.025} m={base} />
+        </group>
+      ))}
+      <Cy p={[0, 0.25, 0]} rt={0.025} h={0.36} m={M.chrome()} seg={10} />
+      <B p={[0, 0.47, 0]} s={[0.5, 0.08, 0.48]} r={0.035} m={M.fabric(color)} />
+      <B p={[0, high ? 0.95 : 0.82, -0.24]} s={[0.46, high ? 0.75 : 0.5, 0.06]} r={0.05} m={M.fabric(color)} rot={[-0.1, 0, 0]} />
+      {[-1, 1].map((s) => (
+        <group key={s}>
+          <B p={[s * 0.25, 0.58, 0]} s={[0.03, 0.2, 0.03]} m={base} />
+          <B p={[s * 0.25, 0.68, 0.02]} s={[0.06, 0.025, 0.24]} r={0.01} m={base} />
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** one bench workstation seat: desk, screen, partition, pedestal, chair */
+export function Workstation({ night }: { night: boolean }) {
+  return (
+    <group>
+      <B p={[0, 0.74, 0]} s={[1.35, 0.03, 0.68]} m={M.lam("#f1efea")} />
+      <B p={[-0.66, 0.37, 0]} s={[0.03, 0.74, 0.66]} m={M.lam("#d8d4cc")} />
+      <B p={[0, 0.98, -0.34]} s={[1.35, 0.45, 0.03]} r={0.01} m={M.fabric("#7d8a94")} />
+      <B p={[0.45, 0.33, -0.02]} s={[0.4, 0.6, 0.55]} r={0.01} m={M.lam("#c9c5bd")} />
+      {[0.15, 0.33, 0.51].map((y) => (
+        <B key={y} p={[0.45, y, 0.255]} s={[0.15, 0.012, 0.012]} m={M.chrome()} />
+      ))}
+      {/* monitor, keyboard, mouse, mug */}
+      <B p={[-0.05, 0.77, -0.18]} s={[0.2, 0.012, 0.15]} m={M.blackMetal()} />
+      <B p={[-0.05, 0.86, -0.2]} s={[0.04, 0.18, 0.03]} m={M.blackMetal()} />
+      <B p={[-0.05, 1.03, -0.19]} s={[0.6, 0.36, 0.025]} r={0.006} m={M.blackGlass()} />
+      <Plane p={[-0.05, 1.03, -0.176]} w={0.57} h={0.32} m={M.screen(1, night)} />
+      <B p={[-0.05, 0.76, 0.08]} s={[0.42, 0.015, 0.14]} r={0.005} m={M.plain("#3a3b3e", 0.5)} />
+      <B p={[0.25, 0.762, 0.1]} s={[0.06, 0.02, 0.1]} r={0.01} m={M.plain("#3a3b3e", 0.5)} />
+      <Cy p={[-0.45, 0.8, 0.05]} rt={0.04} h={0.1} m={M.ceramic()} />
+      <group position={[0, 0, 0.62]} rotation={[0, Math.PI, 0]}>
+        <OfficeChair />
+      </group>
+    </group>
+  );
+}
+
+export function ExecutiveDesk({ night }: { night: boolean }) {
+  return (
+    <group>
+      <B p={[0, 0.75, 0]} s={[1.7, 0.05, 0.85]} r={0.01} m={M.wood("#5d4330")} />
+      <B p={[-0.8, 0.37, 0]} s={[0.06, 0.74, 0.8]} m={M.wood("#4a3324")} />
+      <B p={[0.55, 0.37, -0.02]} s={[0.55, 0.74, 0.78]} m={M.wood("#4a3324")} />
+      <B p={[0, 0.45, -0.38]} s={[1.5, 0.5, 0.03]} m={M.wood("#4a3324")} />
+      <B p={[0, 0.778, 0.05]} s={[0.6, 0.004, 0.4]} m={M.fabric("#2f2f31")} />
+      <B p={[-0.3, 0.86, -0.25]} s={[0.04, 0.16, 0.03]} m={M.blackMetal()} />
+      <B p={[-0.3, 1.0, -0.25]} s={[0.62, 0.36, 0.025]} r={0.006} m={M.blackGlass()} />
+      <Plane p={[-0.3, 1.0, -0.236]} w={0.59} h={0.33} m={M.screen(1, night)} />
+      <B p={[0.4, 0.79, 0.1]} s={[0.22, 0.03, 0.16]} m={M.plain("#1d3557")} />
+      <Cy p={[0.6, 0.83, -0.2]} rt={0.04} rb={0.05} h={0.12} m={M.plain("#c9a45c", 0.3, 0.8)} />
+      <group position={[0, 0, -0.75]}>
+        <OfficeChair high color="#2a2420" />
+      </group>
+      {[-0.4, 0.4].map((x) => (
+        <group key={x} position={[x, 0, 0.85]} rotation={[0, Math.PI, 0]}>
+          <DiningChair fabric="#2f3a45" />
+        </group>
+      ))}
+    </group>
+  );
+}
+
+export function Bookshelf({ w = 1.2, h = 2.0 }: { w?: number; h?: number }) {
+  const r = rng(Math.floor(w * 97));
+  const shelves = 5;
+  const cols = ["#1d3557", "#9a3b3b", "#d4a373", "#3a5a40", "#e9dfcf", "#2f4858", "#c2703d"];
+  return (
+    <group>
+      <B p={[0, h / 2, -0.15]} s={[w, h, 0.02]} m={M.wood(WALNUT)} />
+      {[-1, 1].map((s) => (
+        <B key={s} p={[(s * w) / 2, h / 2, 0]} s={[0.03, h, 0.32]} m={M.wood(WALNUT)} />
+      ))}
+      {Array.from({ length: shelves + 1 }).map((_, i) => (
+        <B key={i} p={[0, (h / shelves) * i + 0.01, 0]} s={[w, 0.025, 0.32]} m={M.wood(WALNUT)} />
+      ))}
+      {Array.from({ length: shelves }).map((_, i) => {
+        let x = -w / 2 + 0.05;
+        const items: React.ReactNode[] = [];
+        while (x < w / 2 - 0.12) {
+          const bw = 0.025 + r() * 0.03, bh = 0.2 + r() * 0.12;
+          if (r() < 0.12) {
+            items.push(<Cy key={x} p={[x + 0.06, (h / shelves) * i + 0.1, 0]} rt={0.05} h={0.17} m={M.ceramic()} />);
+            x += 0.16;
+            continue;
+          }
+          items.push(<B key={x} p={[x + bw / 2, (h / shelves) * i + 0.025 + bh / 2, 0]} s={[bw, bh, 0.22]} m={M.plain(cols[Math.floor(r() * cols.length)], 0.8)} />);
+          x += bw + 0.004;
+        }
+        return <group key={`s${i}`}>{items}</group>;
+      })}
+    </group>
+  );
+}
+
+export function ConferenceTable({ len, night, seats }: { len: number; night: boolean; seats: number }) {
+  const per = Math.max(2, Math.floor(seats / 2));
+  return (
+    <group>
+      <B p={[0, 0.75, 0]} s={[1.25, 0.05, len]} r={0.02} m={M.wood("#5d4330")} />
+      <B p={[0, 0.37, 0]} s={[0.5, 0.74, len - 0.8]} m={M.blackMetal()} />
+      <B p={[0, 0.78, 0]} s={[0.3, 0.012, 0.15]} m={M.blackMetal()} />
+      {Array.from({ length: per }).map((_, i) => {
+        const z = -len / 2 + 0.5 + ((len - 1) / Math.max(1, per - 1)) * i;
+        return (
+          <group key={i}>
+            <group position={[-0.95, 0, z]} rotation={[0, Math.PI / 2, 0]}>
+              <OfficeChair color="#3b3f45" />
+            </group>
+            <group position={[0.95, 0, z]} rotation={[0, -Math.PI / 2, 0]}>
+              <OfficeChair color="#3b3f45" />
+            </group>
+            <B p={[-0.45, 0.78, z]} s={[0.22, 0.008, 0.3]} m={M.plain("#f4f2ee")} />
+          </group>
+        );
+      })}
+      <B p={[0, 2.35, 0]} s={[0.25, 0.05, len - 0.4]} r={0.02} m={M.lamp(night, "#fff6e4")} />
+    </group>
+  );
+}
+
+export function WallScreen({ w = 1.9, night }: { w?: number; night: boolean }) {
+  const h = w * 0.5625;
+  return (
+    <group>
+      <B p={[0, 1.45, -0.02]} s={[w + 0.04, h + 0.04, 0.04]} r={0.01} m={M.blackGlass()} />
+      <Plane p={[0, 1.45, 0.001]} w={w} h={h} m={M.screen(1, night)} />
+    </group>
+  );
+}
+
+export function ReceptionDesk({ w = 1.8, night }: { w?: number; night: boolean }) {
+  return (
+    <group>
+      <B p={[0, 0.55, 0.1]} s={[w, 1.1, 0.12]} r={0.02} m={M.wood("#6e5038")} />
+      {Array.from({ length: Math.floor(w / 0.07) }).map((_, i) => (
+        <B key={i} p={[-w / 2 + 0.035 + i * 0.07, 0.55, 0.17]} s={[0.035, 1.08, 0.02]} m={M.wood("#7d5c42")} />
+      ))}
+      <B p={[0, 1.12, 0.05]} s={[w + 0.05, 0.04, 0.4]} r={0.01} m={M.marble()} />
+      <B p={[0, 0.74, -0.2]} s={[w - 0.1, 0.03, 0.55]} m={M.lam("#efe9df")} />
+      <B p={[0.3, 0.95, -0.25]} s={[0.5, 0.3, 0.02]} m={M.blackGlass()} />
+      <Plane p={[0.3, 0.95, -0.239]} w={0.48} h={0.28} m={M.screen(1, night)} />
+      <group position={[0.1, 0, -0.75]}>
+        <OfficeChair />
+      </group>
+    </group>
+  );
+}
+
+export function ProductShelf({ w = 2, h = 2.1 }: { w?: number; h?: number }) {
+  const r = rng(Math.floor(w * 31));
+  const cols = ["#c2703d", "#2f4858", "#e9dfcf", "#9a3b3b", "#d4a373", "#5d7b6f", "#1d3557", "#f0c75e"];
+  return (
+    <group>
+      <B p={[0, h / 2, -0.18]} s={[w, h, 0.03]} m={M.lam("#f2efe8")} />
+      {[0.25, 0.7, 1.15, 1.6, 2.05].map((y) => (
+        <group key={y}>
+          <B p={[0, y, 0]} s={[w, 0.025, 0.38]} m={M.wood(OAK)} />
+          <B p={[0, y - 0.02, 0.17]} s={[w - 0.05, 0.01, 0.01]} m={M.lamp(false, "#fff6e4")} />
+          {y < 2 &&
+            Array.from({ length: Math.floor(w / 0.22) }).map((_, i) => {
+              const bh = 0.15 + r() * 0.2;
+              return <B key={i} p={[-w / 2 + 0.13 + i * 0.22, y + 0.015 + bh / 2, 0]} s={[0.16, bh, 0.2 + r() * 0.1]} r={0.01} m={M.plain(cols[Math.floor(r() * cols.length)], 0.6)} />;
+            })}
+        </group>
+      ))}
+    </group>
+  );
+}
+
+export function DisplayTable({ night }: { night: boolean }) {
+  const r = rng(7);
+  const cols = ["#c2703d", "#2f4858", "#e9dfcf", "#9a3b3b", "#d4a373"];
+  return (
+    <group>
+      <B p={[0, 0.45, 0]} s={[1.3, 0.9, 0.8]} r={0.02} m={M.wood(OAK)} />
+      <B p={[0, 0.905, 0]} s={[1.32, 0.02, 0.82]} m={M.marble()} />
+      {Array.from({ length: 6 }).map((_, i) => (
+        <B key={i} p={[-0.45 + (i % 3) * 0.45, 0.95 + (i > 2 ? 0.02 : 0), i > 2 ? 0.2 : -0.18]} s={[0.3, 0.06 + r() * 0.06, 0.24]} r={0.01} m={M.fabric(cols[i % cols.length])} />
+      ))}
+      <Sp p={[0, 2.6, 0]} r={0.001} m={M.lamp(night)} />
+    </group>
+  );
+}
+
+export function CashCounter({ night }: { night: boolean }) {
+  return (
+    <group>
+      <B p={[0, 0.5, 0]} s={[1.8, 1.0, 0.6]} r={0.02} m={M.wood("#3f2c20")} />
+      <B p={[0, 1.02, 0]} s={[1.85, 0.04, 0.65]} m={M.marble()} />
+      <B p={[0.4, 1.2, -0.05]} s={[0.35, 0.25, 0.02]} m={M.blackGlass()} />
+      <Plane p={[0.4, 1.2, -0.039]} w={0.33} h={0.22} m={M.screen(1, night)} />
+      <B p={[-0.3, 1.06, 0]} s={[0.3, 0.05, 0.25]} m={M.plain("#2a2b2e")} />
+      <group position={[0, 0, -0.75]}>
+        <OfficeChair />
+      </group>
+    </group>
+  );
+}
+
+export function StorageRack({ w = 1.8, d = 0.5 }: { w?: number; d?: number }) {
+  const r = rng(Math.floor(w * 53 + d * 11));
+  const steel = M.plain("#7d8288", 0.5, 0.7);
+  return (
+    <group>
+      {[-1, 1].map((sx) => [-1, 1].map((sz) => <B key={`${sx}${sz}`} p={[(sx * w) / 2, 1.0, (sz * d) / 2]} s={[0.04, 2.0, 0.04]} m={steel} />))}
+      {[0.1, 0.55, 1.0, 1.45, 1.9].map((y) => (
+        <group key={y}>
+          <B p={[0, y, 0]} s={[w, 0.02, d]} m={steel} />
+          {y < 1.8 &&
+            Array.from({ length: Math.floor(w / 0.45) }).map((_, i) => {
+              const bh = 0.2 + r() * 0.18;
+              return <B key={i} p={[-w / 2 + 0.25 + i * 0.45, y + 0.01 + bh / 2, 0]} s={[0.4, bh, d - 0.08]} m={M.plain(r() < 0.75 ? "#b88d5e" : "#e8e2d6", 0.9)} />;
+            })}
+        </group>
+      ))}
+    </group>
+  );
+}
+
+export function CoffeeMachine() {
+  return (
+    <group>
+      <B p={[0, 0.2, 0]} s={[0.3, 0.4, 0.36]} r={0.02} m={M.plain("#1f1f21", 0.35, 0.5)} />
+      <B p={[0, 0.12, 0.12]} s={[0.18, 0.01, 0.1]} m={M.chrome()} />
+      <Cy p={[0, 0.17, 0.12]} rt={0.035} rb={0.03} h={0.08} m={M.ceramic()} />
+    </group>
+  );
+}
+
+export function CafeTable({ chairs = 2 }: { chairs?: number }) {
+  return (
+    <group>
+      <Cy p={[0, 0.74, 0]} rt={0.38} h={0.03} m={M.lam("#f1efea")} />
+      <Cy p={[0, 0.37, 0]} rt={0.03} h={0.74} m={M.blackMetal()} seg={8} />
+      <Cy p={[0, 0.01, 0]} rt={0.22} h={0.02} m={M.blackMetal()} />
+      {Array.from({ length: chairs }).map((_, i) => {
+        const a = (i / chairs) * Math.PI * 2;
+        return (
+          <group key={i} position={[Math.sin(a) * 0.62, 0, Math.cos(a) * 0.62]} rotation={[0, a + Math.PI, 0]}>
+            <DiningChair fabric="#b9774a" />
+          </group>
+        );
+      })}
+    </group>
+  );
+}
