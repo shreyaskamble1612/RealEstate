@@ -1,0 +1,66 @@
+"use client";
+import { create } from "zustand";
+
+export type Level = "site" | "tower" | "floor" | "unit";
+export type ViewMode = "dollhouse" | "walk" | "balcony" | "outside";
+export type TimeOfDay = "day" | "sunset" | "night";
+
+interface ExplorerState {
+  level: Level;
+  towerId: string | null;
+  floor: number | null;
+  unitPos: number | null;
+  view: ViewMode;
+  roomId: string | null;
+  hoverTower: string | null;
+  hoverFloor: number | null;
+  hoverUnit: number | null;
+  time: TimeOfDay;
+  photo: { src: string; title: string } | null;
+  preset: string;
+  setPreset: (p: string) => void;
+  setPhoto: (p: { src: string; title: string } | null) => void;
+  setTime: (t: TimeOfDay) => void;
+  goSite: () => void;
+  goTower: (id: string) => void;
+  goFloor: (f: number) => void;
+  goUnit: (p: number) => void;
+  setView: (v: ViewMode, roomId?: string | null) => void;
+  setHoverTower: (id: string | null) => void;
+  setHoverFloor: (f: number | null) => void;
+  setHoverUnit: (p: number | null) => void;
+  back: () => void;
+}
+
+export const useExplorer = create<ExplorerState>((set, get) => ({
+  level: "site",
+  towerId: null,
+  floor: null,
+  unitPos: null,
+  view: "dollhouse",
+  roomId: null,
+  hoverTower: null,
+  hoverFloor: null,
+  hoverUnit: null,
+  time: "day",
+  photo: null,
+  preset: "aerial",
+  setPreset: (preset) => set({ preset, level: "site", towerId: null, floor: null, unitPos: null, view: "dollhouse", roomId: null }),
+  setPhoto: (photo) => set({ photo }),
+  setTime: (time) => set({ time }),
+  goSite: () => set({ level: "site", preset: "aerial", towerId: null, floor: null, unitPos: null, view: "dollhouse", roomId: null, hoverFloor: null }),
+  goTower: (id) => set({ level: "tower", towerId: id, floor: null, unitPos: null, view: "dollhouse", roomId: null, hoverTower: null }),
+  goFloor: (f) => set({ level: "floor", floor: f, unitPos: null, view: "dollhouse", roomId: null, hoverFloor: null }),
+  goUnit: (p) => set({ level: "unit", unitPos: p, view: "dollhouse", roomId: null, hoverUnit: null }),
+  setView: (view, roomId = null) => set({ view, roomId }),
+  setHoverTower: (hoverTower) => set({ hoverTower }),
+  setHoverFloor: (hoverFloor) => set({ hoverFloor }),
+  setHoverUnit: (hoverUnit) => set({ hoverUnit }),
+  back: () => {
+    const s = get();
+    if (s.level === "unit" && s.view !== "dollhouse") return set({ view: "dollhouse", roomId: null });
+    if (s.level === "unit") return set({ level: "floor", unitPos: null, view: "dollhouse" });
+    if (s.level === "floor") return set({ level: "tower", floor: null });
+    if (s.level === "tower") return get().goSite();
+  },
+}));

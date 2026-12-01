@@ -1,0 +1,598 @@
+"use client";
+import { Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
+import * as THREE from "three";
+import { Html, useTexture } from "@react-three/drei";
+import type { ThreeEvent } from "@react-three/fiber";
+import {
+  type Tower as TowerT,
+  CORRIDOR,
+  floorBaseY,
+  floorHeightOf,
+  floorLabel,
+  floorList,
+  plateSize,
+  towerHeight,
+  unitsOnFloor,
+  unitOffset,
+  unitCount,
+  formatPrice,
+  RENDERS,
+} from "@/data/project";
+import { useExplorer } from "./store";
+import { boxGeo, mat } from "./materials";
+import { UnitInterior } from "./UnitInterior";
+import { WALL_H } from "./layout";
+import { residentialFacade, commercialGlass, storefront, textTexture } from "./textures";
+
+const isClick = (e: ThreeEvent<MouseEvent>) => e.delta < 6;
+const STATUS_COLOR = { available: "#3fa36b", booked: "#c0554a", hold: "#d39b2a" } as const;
+type ShellState = "normal" | "hover" | "dim";
+
+function rng(seed: number) {
+  return () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+}
+
+/* ------------------------------------------------------------------ materials */
+
+const shellCache = new Map<string, THREE.Material[]>();
+function residentialMats(variant: number, state: ShellState, night: boolean) {
+  const key = `${variant}|${state}|${night}`;
+  let m = shellCache.get(key);
+  if (!m) {
+    const face = new THREE.MeshStandardMaterial({
+      map: residentialFacade(variant),
+      emissiveMap: residentialFacade(variant, true),
+      emissive: new THREE.Color(state === "hover" ? "#ffb84a" : "#ffd59a"),
+      emissiveIntensity: state === "hover" ? 1.4 : night ? 1.1 : 0,
+      color: state === "hover" ? "#ffd27a" : state === "dim" ? "#9a9590" : "#ffffff",
+      roughness: 0.75,
+    });
+    const cap = mat("#5b4535");
+    m = [face, face, cap, cap, face, face];
+    shellCache.set(key, m);
+  }
+  return m;
+}
+
+const comCache = new Map<string, THREE.Material>();
+function commercialMat(state: ShellState, night: boolean) {
+  const key = `${state}|${night}`;
+  let m = comCache.get(key);
+  if (!m) {
+    const map = commercialGlass().clone();
+    map.repeat.set(1 / 24, 1);
+    map.needsUpdate = true;
+    const em = commercialGlass(true).clone();
+    em.repeat.set(1 / 24, 1);
+    em.needsUpdate = true;
+    m = new THREE.MeshStandardMaterial({
+      map,
+      emissiveMap: em,
+      emissive: new THREE.Color(state === "hover" ? "#ffb84a" : "#ffe0a8"),
+      emissiveIntensity: state === "hover" ? 1.3 : night ? 1 : 0,
+      color: state === "hover" ? "#ffd27a" : "#ffffff",
+      metalness: 0.5,
+      roughness: 0.2,
+    });
+    comCache.set(key, m);
+  }
+  return m;
+}
+
+/* ------------------------------------------------------------------ geometry helpers */
+
+/** rectangle (centred) with the front-right (+x,+z) corner rounded — the Highstreet corner */
+function cornerShape(w: number, d: number, R: number) {
+  const s = new THREE.Shape();
+  // shape (x, y) maps to world (x, -z) after rotateX(-PI/2)
+  s.moveTo(-w / 2, -d / 2); // world z = +d/2 (front-left)
+  s.lineTo(w / 2 - R, -d / 2);
+  s.absarc(w / 2 - R, -d / 2 + R, R, -Math.PI / 2, 0, false);
+  s.lineTo(w / 2, d / 2);
+  s.lineTo(-w / 2, d / 2);
+  s.closePath();
+  return s;
+}
+
+function extruded(w: number, d: number, R: number) {
+  const g = new THREE.ExtrudeGeometry(cornerShape(w, d, R), { depth: 1, bevelEnabled: false, curveSegments: 24 });
+  g.rotateX(-Math.PI / 2);
+  return g;
+}
+
+/** sample points (world xz, tower-local) along the rounded-rect perimeter with outward normals */
+function perimeter(w: number, d: number, R: number, step: number, sides: ("front" | "right" | "back" | "left")[]) {
+  const pts: { x: number; z: number; nx: number; nz: number }[] = [];
+  const line = (x1: number, z1: number, x2: number, z2: number, nx: number, nz: number) => {
+    const len = Math.hypot(x2 - x1, z2 - z1);
+    const n = Math.max(1, Math.floor(len / step));
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n;
+      pts.push({ x: x1 + (x2 - x1) * t, z: z1 + (z2 - z1) * t, nx, nz });
+    }
+  };
+  if (sides.includes("front")) {
+    line(-w / 2, d / 2, w / 2 - R, d / 2, 0, 1);
+    const arcN = Math.max(2, Math.floor((Math.PI / 2) * R / step));
+    for (let i = 0; i < arcN; i++) {
+      const a = Math.PI / 2 - ((i + 0.5) / arcN) * (Math.PI / 2);
+      pts.push({ x: w / 2 - R + Math.cos(a) * R, z: d / 2 - R + Math.sin(a) * R, nx: Math.cos(a), nz: Math.sin(a) });
+    }
+  }
+  if (sides.includes("right")) line(w / 2, d / 2 - R, w / 2, -d / 2, 1, 0);
+  if (sides.includes("back")) line(w / 2, -d / 2, -w / 2, -d / 2, 0, -1);
+  if (sides.includes("left")) line(-w / 2, -d / 2, -w / 2, d / 2, -1, 0);
+  return pts;
+}
+
+function TowerTag({ y, id }: { y: number; id: string }) {
+  const level = useExplorer((s) => s.level);
+  if (level !== "tower") return null;
+  return (
+    <Html position={[0, y, 0]} center zIndexRange={[10, 0]} style={{ pointerEvents: "none" }}>
+      <div className="tower-tag">{id}</div>
+    </Html>
+  );
+}
+
+/* ------------------------------------------------------------------ residential */
+
+function ResidentialFloor({ t, f, state, night }: { t: TowerT; f: number; state: ShellState; night: boolean }) {
+  const { w, d } = plateSize(t);
+  const fh = t.floorHeight;
+  const y = floorBaseY(t, f);
+  const mats = residentialMats(f % 2, state, night);
+  return (
+    <group position={[t.x, y, t.z]}>
+      <mesh geometry={boxGeo} material={mats} position={[0, fh / 2, 0]} scale={[w, fh, d]} castShadow receiveShadow userData={{ floor: f }} />
+    </group>
+  );
+}
+
+function ResidentialFrame({ t, upTo, night }: { t: TowerT; upTo: number; night: boolean }) {
+  // tan vertical frames & dark notches that run the height of the tower, like the video massing
+  const { w, d } = plateSize(t);
+  const top = upTo;
+  const tan = mat("#a8855f", { rough: 0.7 });
+  const dark = mat("#2e241e", { rough: 0.9 });
+  const items: { p: [number, number, number]; s: [number, number, number]; m: THREE.Material }[] = [];
+  const h = top - t.lobbyHeight;
+  if (h <= 0) return null;
+  const cy = t.lobbyHeight + h / 2;
+  for (const side of [-1, 1]) {
+    // front/back frames
+    for (const fx of [-0.32, 0.18]) items.push({ p: [fx * w, cy, side * (d / 2 + 0.25)], s: [0.7, h, 0.5], m: tan });
+    // notch
+    items.push({ p: [0, cy, side * (d / 2 + 0.05)], s: [1.6, h, 0.2], m: dark });
+    // side frames
+    items.push({ p: [side * (w / 2 + 0.25), cy, d * 0.2], s: [0.5, h, 0.7], m: tan });
+    items.push({ p: [side * (w / 2 + 0.05), cy, -d * 0.15], s: [0.2, h, 1.8], m: dark });
+  }
+  return (
+    <group position={[t.x, 0, t.z]}>
+      {items.map((it, i) => (
+        <mesh key={i} geometry={boxGeo} material={it.m} position={it.p} scale={it.s} castShadow />
+      ))}
+      {night && <pointLight position={[0, t.lobbyHeight / 2, d / 2 + 4]} intensity={60} distance={30} color="#ffcf8a" />}
+    </group>
+  );
+}
+
+function ResidentialLobby({ t, night }: { t: TowerT; night: boolean }) {
+  const { w, d } = plateSize(t);
+  return (
+    <group position={[t.x, 0, t.z]}>
+      <mesh geometry={boxGeo} material={mat("#2a2d31", { metal: 0.5, rough: 0.2, emissive: "#ffd7a0", ei: night ? 0.8 : 0.12 })} position={[0, t.lobbyHeight / 2, 0]} scale={[w - 2, t.lobbyHeight, d - 2]} castShadow />
+      <mesh geometry={boxGeo} material={mat("#4a3a2f")} position={[0, t.lobbyHeight - 0.2, d / 2 + 2.5]} scale={[10, 0.4, 5]} castShadow />
+      <mesh geometry={boxGeo} material={mat("#c9a77f")} position={[0, t.lobbyHeight - 0.45, d / 2 + 2.5]} scale={[9.6, 0.1, 4.6]} />
+      {[-4.6, 4.6].map((x) => (
+        <mesh key={x} geometry={boxGeo} material={mat("#2e2a27")} position={[x, (t.lobbyHeight - 0.4) / 2, d / 2 + 4.8]} scale={[0.35, t.lobbyHeight - 0.4, 0.35]} />
+      ))}
+      {[-1, 1].map((s) => (
+        <mesh key={s} geometry={boxGeo} material={mat("#3a2f28")} position={[s * 7, 0.45, d / 2 + 1.2]} scale={[3, 0.9, 1.2]} />
+      ))}
+    </group>
+  );
+}
+
+function ResidentialCrown({ t, night }: { t: TowerT; night: boolean }) {
+  const { w, d } = plateSize(t);
+  const h = towerHeight(t);
+  const clad = mat("#7d5f48");
+  const tan = mat("#a8855f");
+  return (
+    <group position={[t.x, h, t.z]}>
+      <mesh geometry={boxGeo} material={mat("#4e3c30")} position={[0, 0.6, 0]} scale={[w + 0.4, 1.2, d + 0.4]} castShadow />
+      <mesh geometry={boxGeo} material={clad} position={[-w * 0.22, 2.8, -d * 0.1]} scale={[w * 0.4, 4.4, d * 0.45]} castShadow />
+      <mesh geometry={boxGeo} material={clad} position={[w * 0.2, 4.2, d * 0.12]} scale={[w * 0.28, 7, d * 0.3]} castShadow />
+      <mesh geometry={boxGeo} material={tan} position={[w * 0.2, 7.9, d * 0.12]} scale={[w * 0.32, 0.4, d * 0.34]} />
+      {t.penthouseFrom && (
+        <>
+          <mesh geometry={boxGeo} material={mat("#3b8fb5", { rough: 0.1, metal: 0.2, emissive: "#1d6a8a", ei: night ? 0.8 : 0 })} position={[w * 0.05, 1.3, d * 0.3]} scale={[w * 0.45, 0.15, d * 0.18]} />
+          <mesh geometry={boxGeo} material={mat("#cbbca6")} position={[w * 0.05, 1.22, d * 0.3]} scale={[w * 0.55, 0.12, d * 0.26]} />
+        </>
+      )}
+      <TowerTag y={12} id={t.id} />
+    </group>
+  );
+}
+
+/* ------------------------------------------------------------------ commercial */
+
+const COM_R = 9;
+const FIN_COLORS = ["#3f342d", "#5a4636", "#6b4e3a", "#7d5c42", "#94704f", "#a8835f", "#2f2b29", "#6e5e52", "#8a4f35"];
+
+function CommercialFins({ t, maxFloor }: { t: TowerT; maxFloor: number }) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const { w, d } = plateSize(t);
+  const fins = useMemo(() => {
+    const r = rng(77);
+    const pts = perimeter(w + 0.6, d + 0.6, COM_R + 0.3, 0.7, ["front", "right", "back", "left"]);
+    const out: { m: THREE.Matrix4; c: THREE.Color; floor: number }[] = [];
+    const q = new THREE.Quaternion();
+    for (let f = 1; f < t.floors; f++) {
+      const base = floorBaseY(t, f);
+      const fh = t.floorHeight;
+      for (const p of pts) {
+        const roll = r();
+        if (roll < 0.12) continue; // window gap
+        const wide = roll > 0.9;
+        const fw = wide ? 0.7 + r() * 0.5 : 0.14 + r() * 0.22;
+        const fd = 0.25 + r() * 0.35;
+        const full = r() > 0.35;
+        const hh = full ? fh : fh * (0.45 + r() * 0.4);
+        const y0 = full ? base : base + r() * (fh - hh);
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(p.nx, p.nz));
+        const m = new THREE.Matrix4().compose(new THREE.Vector3(p.x + p.nx * fd * 0.5, y0 + hh / 2, p.z + p.nz * fd * 0.5), q, new THREE.Vector3(fw, hh, fd));
+        out.push({ m, c: new THREE.Color(FIN_COLORS[Math.floor(r() * FIN_COLORS.length)]), floor: f });
+      }
+    }
+    return out;
+  }, [t, w, d]);
+  const visible = useMemo(() => fins.filter((f) => f.floor < maxFloor), [fins, maxFloor]);
+
+  useLayoutEffect(() => {
+    const im = ref.current;
+    if (!im) return;
+    visible.forEach((f, i) => {
+      im.setMatrixAt(i, f.m);
+      im.setColorAt(i, f.c);
+    });
+    im.count = visible.length;
+    im.instanceMatrix.needsUpdate = true;
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+  }, [visible]);
+
+  return (
+    <instancedMesh ref={ref} args={[boxGeo, undefined, fins.length]} position={[t.x, 0, t.z]} castShadow>
+      <meshStandardMaterial roughness={0.6} metalness={0.25} />
+    </instancedMesh>
+  );
+}
+
+function FacadePlanters({ t, maxFloor }: { t: TowerT; maxFloor: number }) {
+  const { w, d } = plateSize(t);
+  const items = useMemo(() => {
+    const r = rng(9);
+    const pts = perimeter(w + 1.2, d + 1.2, COM_R + 0.6, 2.2, ["front", "right", "left"]);
+    const out: { p: [number, number, number]; ry: number; f: number }[] = [];
+    for (let f = 2; f < t.floors; f++)
+      for (const p of pts) if (r() < 0.07) out.push({ p: [p.x, floorBaseY(t, f) + 0.35, p.z], ry: Math.atan2(p.nx, p.nz), f });
+    return out;
+  }, [t, w, d]);
+  return (
+    <group position={[t.x, 0, t.z]}>
+      {items
+        .filter((i) => i.f < maxFloor)
+        .map((i, k) => (
+          <group key={k} position={i.p} rotation={[0, i.ry, 0]}>
+            <mesh geometry={boxGeo} material={mat("#3a3330")} scale={[2.2, 0.5, 0.7]} />
+            <mesh geometry={boxGeo} material={mat("#4f7f3f", { rough: 1 })} position={[0, 0.45, 0]} scale={[2.1, 0.5, 0.6]} />
+          </group>
+        ))}
+    </group>
+  );
+}
+
+function LedScreens({ t }: { t: TowerT }) {
+  const [a, b] = useTexture([RENDERS.lawnCafe, RENDERS.poolDeck]);
+  const { w, d } = plateSize(t);
+  const ang = Math.PI / 4;
+  const cx = w / 2 - COM_R + Math.cos(ang) * (COM_R + 1.3);
+  const cz = d / 2 - COM_R + Math.sin(ang) * (COM_R + 1.3);
+  const ry = Math.atan2(Math.cos(ang), Math.sin(ang));
+  return (
+    <group position={[t.x + cx, 0, t.z + cz]} rotation={[0, ry, 0]}>
+      {[
+        { y: floorBaseY(t, 4) + 1.9, tex: a },
+        { y: floorBaseY(t, 2) + 1.9, tex: b },
+      ].map((s, i) => (
+        <group key={i} position={[0, s.y, 0]}>
+          <mesh geometry={boxGeo} material={mat("#111")} position={[0, 0, -0.12]} scale={[7.4, 4.4, 0.2]} />
+          <mesh>
+            <planeGeometry args={[7, 4]} />
+            <meshBasicMaterial map={s.tex} toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+function CommercialBuilding({ t, night, cut, showAbove, hoverFloor, towerLevel, dimAll, hoveredWhole }: { t: TowerT; night: boolean; cut: number | null; showAbove: boolean; hoverFloor: number | null; towerLevel: boolean; dimAll: boolean; hoveredWhole: boolean }) {
+  const { w, d } = plateSize(t);
+  const gh = t.groundHeight ?? 6;
+  const H = towerHeight(t);
+  const shellGeo = useMemo(() => extruded(w - 0.2, d - 0.2, COM_R), [w, d]);
+  const slabGeo = useMemo(() => extruded(w + 0.4, d + 0.4, COM_R + 0.2), [w, d]);
+  const canopyGeo = useMemo(() => extruded(w + 4, d + 4, COM_R + 2), [w, d]);
+  const shopTex = useMemo(() => {
+    const tx = storefront().clone();
+    tx.repeat.set(1 / 44, 1); // extrude UVs are in metres: 6 shops per 44 m
+    tx.needsUpdate = true;
+    return tx;
+  }, []);
+  const signTex = useMemo(() => textTexture([{ text: "HIGHSTREET CBD", size: 120, weight: 800 }], 1400, 200), []);
+  const planterPts = useMemo(() => perimeter(w + 3.2, d + 3.2, COM_R + 1.6, 1.6, ["front", "right"]), [w, d]);
+  const maxFloor = cut === null || showAbove ? t.floors : cut;
+  const groundVisible = cut === null || cut > 0 || showAbove;
+
+  const state = (f: number): ShellState => (hoveredWhole || (towerLevel && hoverFloor === f) ? "hover" : dimAll ? "dim" : "normal");
+
+  return (
+    <group>
+      {/* ground: double-height retail */}
+      {groundVisible && cut !== 0 && (
+        <group position={[t.x, 0, t.z]}>
+          <mesh geometry={shellGeo} scale={[1, gh - 0.4, 1]} castShadow userData={{ floor: 0 }}>
+            <meshStandardMaterial
+              map={shopTex}
+              emissiveMap={shopTex}
+              emissive={state(0) === "hover" ? "#ffb84a" : "#ffffff"}
+              emissiveIntensity={state(0) === "hover" ? 0.9 : night ? 0.75 : 0.22}
+              color={state(0) === "hover" ? "#ffd27a" : "#ffffff"}
+              roughness={0.15}
+              metalness={0.2}
+            />
+          </mesh>
+          {/* charcoal frame & columns */}
+          {perimeter(w + 0.2, d + 0.2, COM_R + 0.1, 7.3, ["front", "right", "left"]).map((p, i) => (
+            <mesh key={i} geometry={boxGeo} material={mat("#2b2c30", { rough: 0.5 })} position={[p.x, gh / 2, p.z]} rotation={[0, Math.atan2(p.nx, p.nz), 0]} scale={[0.9, gh, 0.6]} />
+          ))}
+          {/* canopy band with planters */}
+          <mesh geometry={canopyGeo} material={mat("#6d6f73", { rough: 0.6 })} position={[0, gh - 0.4, 0]} scale={[1, 0.9, 1]} castShadow />
+          {planterPts.map((p, i) => (
+            <mesh key={i} geometry={boxGeo} material={mat(i % 3 ? "#4f7f3f" : "#5f9149", { rough: 1 })} position={[p.x, gh + 0.85, p.z]} rotation={[0, Math.atan2(p.nx, p.nz), 0]} scale={[1.4, 0.7, 0.8]} />
+          ))}
+          {/* corner signage */}
+          <group position={[w / 2 - COM_R + Math.cos(Math.PI / 4) * (COM_R + 2.05), gh - 0.0, d / 2 - COM_R + Math.sin(Math.PI / 4) * (COM_R + 2.05)]} rotation={[0, Math.PI / 4, 0]}>
+            <mesh position={[0, 0, 0.02]}>
+              <planeGeometry args={[10, 1.4]} />
+              <meshBasicMaterial map={signTex} transparent toneMapped={false} />
+            </mesh>
+          </group>
+        </group>
+      )}
+
+      {/* upper floors */}
+      {floorList(t)
+        .filter((f) => f > 0 && f < maxFloor && f !== cut)
+        .map((f) => (
+          <group key={f} position={[t.x, floorBaseY(t, f), t.z]}>
+            <mesh geometry={slabGeo} material={mat("#3d3c3c")} scale={[1, 0.3, 1]} receiveShadow />
+            <mesh geometry={shellGeo} material={commercialMat(state(f), night)} position={[0, 0.3, 0]} scale={[1, t.floorHeight - 0.3, 1]} castShadow userData={{ floor: f }} />
+          </group>
+        ))}
+      <CommercialFins t={t} maxFloor={maxFloor} />
+      <FacadePlanters t={t} maxFloor={maxFloor} />
+
+      {/* roof */}
+      {maxFloor >= t.floors && (
+        <group position={[t.x, H, t.z]}>
+          <mesh geometry={slabGeo} material={mat("#4a4644")} scale={[1, 1.1, 1]} castShadow />
+          <mesh geometry={boxGeo} material={mat("#5a5856")} position={[w * 0.12, 2.5, -d * 0.12]} scale={[w * 0.35, 3, d * 0.45]} castShadow />
+          <mesh geometry={boxGeo} material={mat("#7a7674")} position={[w * 0.12, 4.2, -d * 0.12]} scale={[w * 0.25, 0.5, d * 0.3]} />
+          <mesh geometry={boxGeo} material={mat("#a01f24")} position={[w * 0.06, 3.0, d * 0.11 + 0.02]} scale={[4, 2, 0.1]} />
+          {/* cantilevered glass pavilion at the west end */}
+          <mesh geometry={boxGeo} material={mat("#3a3a3c")} position={[-w / 2 + 9, 2.2, 0]} scale={[5, 3.4, 6]} castShadow />
+          <group position={[-w / 2 + 5, 5.6, 0]}>
+            <mesh geometry={boxGeo} material={mat("#22262b", { metal: 0.6, rough: 0.15, emissive: "#ffd7a0", ei: night ? 0.6 : 0.05 })} scale={[18, 4, 13]} castShadow />
+            <mesh geometry={boxGeo} material={mat("#3a3330")} position={[0, 2.15, 0]} scale={[18.6, 0.4, 13.6]} />
+            <mesh geometry={boxGeo} material={mat("#3a3330")} position={[0, -2.15, 0]} scale={[18.6, 0.4, 13.6]} />
+            {Array.from({ length: 12 }).map((_, i) => (
+              <mesh key={i} geometry={boxGeo} material={mat("#7d6a5a")} position={[-8.6 + i * 1.55, 0, 6.6]} scale={[0.12, 4, 0.2]} />
+            ))}
+          </group>
+          <TowerTag y={16} id="A" />
+        </group>
+      )}
+      {maxFloor >= t.floors && (
+        <Suspense fallback={null}>
+          <LedScreens t={t} />
+        </Suspense>
+      )}
+    </group>
+  );
+}
+
+/* ------------------------------------------------------------------ floor plate (cut-away) */
+
+function FloorPlate({ t, f, night, showLabels, activePos }: { t: TowerT; f: number; night: boolean; showLabels: boolean; activePos: number | null }) {
+  const { w, d } = plateSize(t);
+  const y = floorBaseY(t, f);
+  const units = unitsOnFloor(t, f);
+  const hoverUnit = useExplorer((s) => s.hoverUnit);
+  const setHoverUnit = useExplorer((s) => s.setHoverUnit);
+  const goUnit = useExplorer((s) => s.goUnit);
+  const level = useExplorer((s) => s.level);
+  const view = useExplorer((s) => s.view);
+  const roomId = useExplorer((s) => s.roomId);
+  const coreH = t.use === "Commercial" ? floorHeightOf(t, f) - 0.3 : WALL_H;
+
+  return (
+    <group>
+      <mesh geometry={boxGeo} material={mat(t.use === "Commercial" ? "#3d3c3c" : "#e6dfd3")} position={[t.x, y - 0.15, t.z]} scale={[w + 0.5, 0.3, d + 0.5]} receiveShadow />
+      <mesh geometry={boxGeo} material={mat("#d8d0c2", { rough: 0.5 })} position={[t.x, y + 0.02, t.z]} scale={[w, 0.04, CORRIDOR]} />
+      <mesh geometry={boxGeo} material={mat("#8e9399", { metal: 0.4, rough: 0.4 })} position={[t.x, y + coreH / 2, t.z]} scale={[3.2, coreH, 1.3]} />
+      {units.map((u) => {
+        const o = unitOffset(t, u.pos);
+        const active = activePos === u.pos;
+        const isWalk = level === "unit" && view !== "dollhouse";
+        const furnished = level === "floor" || active;
+        return (
+          <group key={u.id}>
+            <UnitInterior unit={u} furnished={furnished} ceiling={isWalk && active} night={night} highlightRoom={active && level === "unit" && view === "dollhouse" ? roomId : null} />
+            {level === "floor" && (
+              <group position={[t.x + o.x, y, t.z + o.z]} rotation={[0, o.rot, 0]}>
+                <mesh
+                  geometry={boxGeo}
+                  position={[u.type.width / 2, 1.5, u.type.depth / 2]}
+                  scale={[u.type.width - 0.1, 3, u.type.depth - 0.1]}
+                  onPointerOver={(e) => {
+                    e.stopPropagation();
+                    setHoverUnit(u.pos);
+                    document.body.style.cursor = "pointer";
+                  }}
+                  onPointerOut={() => {
+                    setHoverUnit(null);
+                    document.body.style.cursor = "";
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (isClick(e)) {
+                      document.body.style.cursor = "";
+                      goUnit(u.pos);
+                    }
+                  }}
+                >
+                  <meshBasicMaterial color={STATUS_COLOR[u.status]} transparent opacity={hoverUnit === u.pos ? 0.28 : 0.0} depthWrite={false} />
+                </mesh>
+                {showLabels && (
+                  <Html position={[u.type.width / 2, 4.2, u.type.depth / 2]} center zIndexRange={[20, 0]}>
+                    <button className={`unit-tag ${hoverUnit === u.pos ? "is-hover" : ""}`} onClick={() => goUnit(u.pos)} onMouseEnter={() => setHoverUnit(u.pos)} onMouseLeave={() => setHoverUnit(null)}>
+                      <span className="dot" style={{ background: STATUS_COLOR[u.status] }} />
+                      <strong>{u.id}</strong>
+                      <span>{u.type.short}</span>
+                      <span className="muted">{u.status === "available" ? formatPrice(u.price) : u.status}</span>
+                    </button>
+                  </Html>
+                )}
+              </group>
+            )}
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+/* ------------------------------------------------------------------ tower wrapper with interactions */
+
+export function Tower({ t, night }: { t: TowerT; night: boolean }) {
+  const level = useExplorer((s) => s.level);
+  const towerId = useExplorer((s) => s.towerId);
+  const floor = useExplorer((s) => s.floor);
+  const unitPos = useExplorer((s) => s.unitPos);
+  const view = useExplorer((s) => s.view);
+  const hoverTower = useExplorer((s) => s.hoverTower);
+  const hoverFloor = useExplorer((s) => s.hoverFloor);
+  const preset = useExplorer((s) => s.preset);
+  const setHoverTower = useExplorer((s) => s.setHoverTower);
+  const setHoverFloor = useExplorer((s) => s.setHoverFloor);
+  const goTower = useExplorer((s) => s.goTower);
+  const goFloor = useExplorer((s) => s.goFloor);
+  const [ptr, setPtr] = useState<THREE.Vector3 | null>(null);
+
+  const selected = towerId === t.id;
+  const floors = floorList(t);
+  const cut = selected && (level === "floor" || level === "unit") ? floor : null;
+  const showAbove = cut === null || (level === "unit" && view !== "dollhouse");
+  const towerLevel = selected && level === "tower";
+  const hoveredWhole = hoverTower === t.id && (level === "site" || !selected);
+  const dimOthers = !selected && towerId !== null && level !== "site";
+  const commercial = t.use === "Commercial";
+
+  const onMove = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation();
+    if (level === "site" || (level === "tower" && !selected)) {
+      setHoverTower(t.id);
+      document.body.style.cursor = "pointer";
+      return;
+    }
+    if (towerLevel) {
+      const f = e.object.userData.floor;
+      if (typeof f === "number") {
+        setHoverFloor(f);
+        setPtr(e.point.clone());
+        document.body.style.cursor = "pointer";
+      }
+    }
+  };
+  const onOut = () => {
+    if (hoverTower === t.id) setHoverTower(null);
+    if (towerLevel) setHoverFloor(null);
+    document.body.style.cursor = "";
+  };
+  const onClick = (e: ThreeEvent<MouseEvent>) => {
+    if (!isClick(e)) return;
+    if (level === "unit" || level === "floor") return;
+    e.stopPropagation();
+    if (!selected || level === "site") {
+      goTower(t.id);
+      document.body.style.cursor = "";
+      return;
+    }
+    const f = e.object.userData.floor;
+    if (typeof f === "number") {
+      document.body.style.cursor = "";
+      goFloor(f);
+    }
+  };
+
+  const maxShown = cut === null || showAbove ? Infinity : cut;
+
+  return (
+    <group>
+      <group onPointerMove={onMove} onPointerOut={onOut} onClick={onClick}>
+        {commercial ? (
+          <CommercialBuilding t={t} night={night} cut={cut} showAbove={showAbove} hoverFloor={hoverFloor} towerLevel={towerLevel} dimAll={dimOthers} hoveredWhole={hoveredWhole} />
+        ) : (
+          <>
+            <ResidentialLobby t={t} night={night} />
+            {floors.map((f) => {
+              if (f === cut || f > maxShown) return null;
+              const state: ShellState = hoveredWhole || (towerLevel && hoverFloor === f) ? "hover" : dimOthers ? "dim" : "normal";
+              return <ResidentialFloor key={f} t={t} f={f} state={state} night={night} />;
+            })}
+            <ResidentialFrame t={t} upTo={cut === null || showAbove ? towerHeight(t) : floorBaseY(t, cut)} night={night} />
+            {(cut === null || showAbove) && <ResidentialCrown t={t} night={night} />}
+          </>
+        )}
+      </group>
+      {cut !== null && <FloorPlate t={t} f={cut} night={night} showLabels={level === "floor"} activePos={unitPos} />}
+
+      {level === "site" && preset === "aerial" && (
+        <Html position={[t.x, towerHeight(t) + (commercial ? 22 : 18), t.z]} center zIndexRange={[30, 0]}>
+          <button className={`tower-label ${hoveredWhole ? "is-hover" : ""}`} onClick={() => goTower(t.id)} onMouseEnter={() => setHoverTower(t.id)} onMouseLeave={() => setHoverTower(null)}>
+            <strong>{t.name}</strong>
+            <span>{commercial ? "Retail + Offices" : unitsOnFloor(t, 1)[0].type.short + (t.penthouseFrom ? " + Penthouse" : "")}</span>
+          </button>
+        </Html>
+      )}
+      {towerLevel && hoverFloor !== null && ptr && (
+        <Html position={[ptr.x, ptr.y + 1.5, ptr.z]} center zIndexRange={[40, 0]} style={{ pointerEvents: "none" }}>
+          <div className="floor-tip">
+            <strong>{floorLabel(t, hoverFloor)}</strong>
+            <span>
+              {unitsOnFloor(t, hoverFloor).filter((u) => u.status === "available").length} of {unitCount(t)} available · {unitsOnFloor(t, hoverFloor)[0].type.short}
+            </span>
+            <em>Click to enter</em>
+          </div>
+        </Html>
+      )}
+    </group>
+  );
+}
