@@ -5,10 +5,9 @@ import { UNIT_TYPES, TOWERS, formatPrice } from "@/data/project";
 import { FloorPlan2D } from "../FloorPlan2D";
 
 const SAMPLE: Record<string, string> = {
-  "2bhk": "/explore?tower=D&floor=9&unit=1",
-  "3bhk": "/explore?tower=B&floor=11&unit=2",
-  "4bhk": "/explore?tower=C&floor=14&unit=1",
-  penthouse: "/explore?tower=C&floor=17&unit=2",
+  "2bhk": "/explore?tower=E&floor=9&unit=1",
+  "3bhk": "/explore?tower=C&floor=10&unit=2",
+  "4bhk": "/explore?tower=B&floor=10&unit=1",
   shop: "/explore?tower=A&floor=0&unit=1",
   office: "/explore?tower=A&floor=5&unit=2",
 };
@@ -61,6 +60,7 @@ export function FloorPlans() {
               </li>
             ))}
           </ul>
+          {t.plan && <p className="text-xs text-[var(--muted)] mb-2">Layout traced from the {t.plan.source}.</p>}
           <p className="text-sm text-[var(--muted)] mb-5">Available in {towers.map((x) => x.name).join(", ")}.</p>
           <Link href={SAMPLE[active]} className="btn-gold">
             Walk through this home in 3D →

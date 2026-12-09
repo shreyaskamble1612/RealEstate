@@ -56,6 +56,9 @@ export const FLOOR_COLORS: Record<string, string> = {
   pantry: "#e2ddd5",
   showroom: "#efece6",
   storage: "#b8b4ad",
+  dining: "#c9a77f",
+  passage: "#ded3c2",
+  walkin: "#cfae86",
 };
 
 /* ------------------------------------------------------------------ photo-scanned ground materials (world-space UVs) */

@@ -5,7 +5,9 @@ import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import { TOWERS, getUnit, unitOffset, partyWalls } from "@/data/project";
 import { useExplorer } from "../store";
-import { buildNav, collide, exitsOf, interiorBaseY, planPath, roomAt, type DoorLink } from "./nav";
+import { buildNav, collide, exitsOf, interiorBaseY, planPath, roomAt, type Box, type DoorLink } from "./nav";
+import { roomSides } from "../layout";
+import { bathLayout } from "../interior/rooms";
 
 const EYE = 1.62;
 const WALK = 1.35; // m/s
@@ -41,9 +43,9 @@ function DoorArrow({ link, label, onGo }: { link: DoorLink; label: string; onGo:
   const disc = useMemo(() => new THREE.MeshBasicMaterial({ color: "#111", transparent: true, opacity: 0.35, depthWrite: false }), []);
   const group = useRef<THREE.Group>(null);
   const [hover, setHover] = useState(false);
-  useFrame(({ clock }) => {
-    const t = clock.elapsedTime;
-    mats.forEach((m, i) => (m.opacity = 0.25 + 0.75 * Math.max(0, Math.sin(t * 4 - i * 0.9))));
+  // steady (a pulsing glow in every doorway read as a flickering light, worst in passages with many doors)
+  useFrame(() => {
+    mats.forEach((m, i) => (m.opacity = (hover ? 0.75 : 0.45) + i * 0.12));
     if (group.current) group.current.scale.setScalar(hover ? 1.18 : 1);
   });
   const x = link.x - link.nx * 0.75, z = link.z - link.nz * 0.75;
@@ -82,6 +84,7 @@ function DoorArrow({ link, label, onGo }: { link: DoorLink; label: string; onGo:
 export function WalkController() {
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
   const towerId = useExplorer((s) => s.towerId);
   const floor = useExplorer((s) => s.floor);
   const unitPos = useExplorer((s) => s.unitPos);
@@ -95,11 +98,45 @@ export function WalkController() {
   const o = unitOffset(t, unit.pos);
   const baseY = interiorBaseY(unit);
 
-  const st = useRef({ x: nav.entry.x, z: nav.entry.z, yaw: nav.entry.yaw, pitch: -0.06, vx: 0, vz: 0, bob: 0, path: [] as [number, number][], faceAtEnd: null as number | null, lastPub: 0 });
+  const st = useRef({ x: nav.entry.x, z: nav.entry.z, yaw: nav.entry.yaw, pitch: -0.06, vx: 0, vz: 0, bob: 0, path: [] as [number, number][], faceAtEnd: null as number | null, lastPub: 0, dest: null as [number, number] | null, stuck: 0, replans: 0 });
   const keys = useRef<Record<string, boolean>>({});
   const [room, setRoom] = useState<string | null>(roomAt(nav.t, nav.entry.x, nav.entry.z)?.id ?? null);
   const reticle = useRef<THREE.Group>(null);
   const target = useRef<THREE.Group>(null);
+
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "production") (window as unknown as { __walk?: unknown }).__walk = { st: st.current, nav };
+  }, [nav]);
+
+  // furniture and open door leaves are obstacles: read their real 3D boxes from the scene
+  // (again every 2 s, since scanned models stream in after the procedural stand-ins)
+  useEffect(() => {
+    const box = new THREE.Box3();
+    const inv = new THREE.Matrix4();
+    const read = () => {
+      const root = scene.getObjectByName(`interior-${unit.id}`);
+      if (!root) return;
+      root.updateWorldMatrix(true, true);
+      inv.copy(root.matrixWorld).invert();
+      const out: Box[] = [];
+      const leaves: Box[] = [];
+      const add = (o: THREE.Object3D, to = out) => {
+        box.setFromObject(o);
+        if (box.isEmpty()) return;
+        box.applyMatrix4(inv);
+        if (box.min.y > 1.0 || box.max.y < 0.12) return; // ceiling fittings & wall art; rugs & mats
+        if (Math.min(box.max.x - box.min.x, box.max.z - box.min.z) < 0.03) return; // wall tiles
+        to.push([box.min.x, box.min.z, box.max.x, box.max.z]);
+      };
+      root.getObjectByName("furniture")?.children.forEach((o) => add(o));
+      root.traverse((o) => o.name === "door-leaf" && add(o, leaves));
+      nav.obstacles = out;
+      nav.leaves = leaves;
+    };
+    read();
+    const id = window.setInterval(read, 2000);
+    return () => window.clearInterval(id);
+  }, [scene, unit.id, nav]);
 
   // arrive at the front door of the flat
   useEffect(() => {
@@ -117,7 +154,20 @@ export function WalkController() {
     if (!roomId) return;
     const s = st.current;
     s.path = planPath(nav, s.x, s.z, roomId);
+    s.dest = s.path[s.path.length - 1] ?? null;
+    s.replans = 0;
     s.faceAtEnd = null;
+    // bathrooms are entered at the doorway: once there, turn to frame the WC and basin
+    const room = nav.t.rooms.find((r) => r.id === roomId);
+    const end = s.path[s.path.length - 1];
+    if (room?.kind === "bath" && end) {
+      const L = bathLayout(room, roomSides(nav.t, room, nav.segs), !!nav.t.commercial);
+      const onWall = (it: { side: string; along: number }): [number, number] =>
+        it.side === "z0" ? [it.along, room.z] : it.side === "z1" ? [it.along, room.z + room.d] : it.side === "x0" ? [room.x, it.along] : [room.x + room.w, it.along];
+      const pts = [onWall(L.wc), ...(L.vanity ? [onWall(L.vanity)] : [])];
+      const fx = pts.reduce((n, p) => n + p[0], 0) / pts.length, fz = pts.reduce((n, p) => n + p[1], 0) / pts.length;
+      s.faceAtEnd = Math.atan2(fx - end[0], fz - end[1]);
+    }
   }, [roomId, nav]);
 
   // keyboard + drag-to-look
@@ -143,6 +193,7 @@ export function WalkController() {
       if (!drag || !(e.buttons & 1)) return;
       const s = st.current;
       s.yaw += (e.clientX - drag.x) * 0.0042;
+      s.faceAtEnd = null;
       s.pitch = Math.max(-1.1, Math.min(0.9, s.pitch + (e.clientY - drag.y) * 0.0032));
       drag = { x: e.clientX, y: e.clientY };
     };
@@ -175,6 +226,7 @@ export function WalkController() {
     const vk = useExplorer.getState().walkKeys;
     const k = (n: string) => keys.current[n] || vk[n];
     // turning
+    if (k("tl") || k("tr")) s.faceAtEnd = null;
     if (k("tl")) s.yaw += 1.7 * dt;
     if (k("tr")) s.yaw -= 1.7 * dt;
     // desired velocity
@@ -185,6 +237,7 @@ export function WalkController() {
     const speed = k("run") ? RUN : WALK;
     if (manual) {
       s.path = [];
+      s.faceAtEnd = null;
       const fwd = (k("f") ? 1 : 0) - (k("b") ? 1 : 0);
       const side = (k("r") ? 1 : 0) - (k("l") ? 1 : 0);
       wx = fx * fwd + rx * side;
@@ -210,17 +263,37 @@ export function WalkController() {
         s.yaw += diff * Math.min(1, dt * 3.2);
         s.pitch += (-0.06 - s.pitch) * Math.min(1, dt * 2);
       }
+    } else if (s.faceAtEnd !== null) {
+      // arrived: turn to look at what matters in the room, glancing a little down
+      let diff = s.faceAtEnd - s.yaw;
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      s.yaw += diff * Math.min(1, dt * 3);
+      s.pitch += (-0.32 - s.pitch) * Math.min(1, dt * 2.5);
+      if (Math.abs(diff) < 0.01) s.faceAtEnd = null;
     }
     const a = Math.min(1, dt * (manual || s.path.length ? 7 : 9));
     s.vx += (wx - s.vx) * a;
     s.vz += (wz - s.vz) * a;
+    const px = s.x, pz = s.z;
     [s.x, s.z] = collide(nav, s.x + s.vx * dt, s.z + s.vz * dt);
+    // following a route but not getting anywhere (furniture that loaded after the route was planned):
+    // re-plan around it from here; give up on that leg after a few tries
+    if (!manual && s.path.length && dt > 0) {
+      s.stuck = Math.hypot(s.x - px, s.z - pz) / dt < 0.12 ? s.stuck + dt : 0;
+      if (s.stuck > 0.6) {
+        s.stuck = 0;
+        const dest = s.dest;
+        const to = dest && roomAt(nav.t, dest[0], dest[1]);
+        if (dest && to && s.replans++ < 3) s.path = planPath(nav, s.x, s.z, to.id, dest);
+        else s.path.shift();
+      }
+    }
     // head bob & sway while walking
     const sp = Math.hypot(s.vx, s.vz);
     s.bob += sp * dt * 6.2;
     const amp = Math.min(1, sp / WALK);
-    const bobY = Math.sin(s.bob * 2) * 0.028 * amp;
-    const swayX = Math.sin(s.bob) * 0.018 * amp;
+    const bobY = Math.sin(s.bob * 2) * 0.012 * amp;
+    const swayX = Math.sin(s.bob) * 0.007 * amp;
     const ex = s.x + rx * swayX, ez = s.z + rz * swayX;
     toWorld(ex, EYE + bobY, ez, tmp.eye);
     const cp = Math.cos(s.pitch);
@@ -244,6 +317,8 @@ export function WalkController() {
 
   const go = (pts: [number, number][]) => {
     st.current.path = pts;
+    st.current.dest = pts[pts.length - 1] ?? null;
+    st.current.replans = 0;
   };
 
   const onFloorMove = (e: ThreeEvent<PointerEvent>) => {

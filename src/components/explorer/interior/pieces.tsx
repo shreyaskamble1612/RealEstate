@@ -4,6 +4,8 @@
  * so it can be pushed against any wall with <At>.
  */
 import * as THREE from "three";
+import { useRef } from "react";
+import { useFrame } from "@react-three/fiber";
 import { rng } from "../world/noise";
 import { M, B, Cy, Sp, Tor, Plane, curtainGeo, frondGeo, type V3 } from "./kit";
 import { Real } from "./models";
@@ -268,20 +270,30 @@ export function StudyDesk({ night, w = 1.2 }: { night: boolean; w?: number }) {
   );
 }
 
-export function Dresser() {
+export function Dresser({ night = false, w = 1.0 }: { night?: boolean; w?: number }) {
+  const mw = Math.min(0.7, w - 0.2);
   return (
     <group>
-      <B p={[0, 0.4, 0]} s={[1.0, 0.8, 0.45]} r={0.01} m={M.wood(WALNUT)} />
+      <B p={[0, 0.4, 0]} s={[w, 0.8, 0.45]} r={0.01} m={M.wood(WALNUT)} />
       {[0.2, 0.42, 0.64].map((y) => (
         <group key={y}>
-          <B p={[0, y, 0.228]} s={[0.94, 0.19, 0.006]} m={M.wood(OAK)} />
+          <B p={[0, y, 0.228]} s={[w - 0.06, 0.19, 0.006]} m={M.wood(OAK)} />
           <B p={[0, y, 0.236]} s={[0.16, 0.012, 0.012]} m={M.chrome()} />
         </group>
       ))}
-      <B p={[0, 1.4, -0.2]} s={[0.7, 0.95, 0.03]} r={0.02} m={M.wood("#2b221c")} />
-      <B p={[0, 1.4, -0.18]} s={[0.62, 0.87, 0.01]} r={0.015} m={M.mirror()} />
-      <Cy p={[0.3, 0.86, 0.05]} rt={0.025} h={0.12} m={M.plain("#d8a7b1", 0.3)} />
-      <Cy p={[0.22, 0.85, 0.08]} rt={0.02} h={0.09} m={M.plain("#f0e6d2", 0.3)} />
+      <B p={[0, 1.4, -0.2]} s={[mw, 0.95, 0.03]} r={0.02} m={M.wood("#2b221c")} />
+      <B p={[0, 1.4, -0.18]} s={[mw - 0.08, 0.87, 0.01]} r={0.015} m={M.mirror()} />
+      <Cy p={[w * 0.3, 0.86, 0.05]} rt={0.025} h={0.12} m={M.plain("#d8a7b1", 0.3)} />
+      <Cy p={[w * 0.22, 0.85, 0.08]} rt={0.02} h={0.09} m={M.plain("#f0e6d2", 0.3)} />
+      {/* small table lamp */}
+      <Cy p={[-w * 0.38, 0.87, 0.02]} rt={0.05} rb={0.06} h={0.14} m={M.ceramic()} />
+      <Cy p={[-w * 0.38, 0.95, 0.02]} rt={0.012} h={0.14} m={M.chrome()} />
+      <Cy p={[-w * 0.38, 1.08, 0.02]} rt={0.08} rb={0.11} h={0.16} m={M.shade(night)} open />
+      {/* upholstered stool, tucked in front */}
+      <group position={[0, 0, 0.5]}>
+        <Cy p={[0, 0.36, 0]} rt={0.2} h={0.12} m={M.fabric("#b9a38c")} />
+        {[-1, 1].flatMap((a) => [-1, 1].map((b) => <Cy key={`${a}${b}`} p={[a * 0.12, 0.15, b * 0.12]} rt={0.015} h={0.3} m={M.wood(WALNUT)} />))}
+      </group>
     </group>
   );
 }
@@ -513,12 +525,13 @@ export function Vanity({ night, w = 0.7 }: { night: boolean; w?: number }) {
   );
 }
 
-export function ShowerZone({ w, d, night }: { w: number; d: number; night: boolean }) {
+/** shower: glass screen along the open side, or (glass=false) an open Indian-style wet area */
+export function ShowerZone({ w, d, night, glass = true }: { w: number; d: number; night: boolean; glass?: boolean }) {
   return (
     <group>
       {/* glass screen along the open side */}
-      <B p={[0, 1.0, d / 2]} s={[w, 2.0, 0.01]} m={M.glass()} />
-      <B p={[0, 2.0, d / 2]} s={[w, 0.02, 0.03]} m={M.chrome()} />
+      {glass && <B p={[0, 1.0, d / 2]} s={[w, 2.0, 0.01]} m={M.glass()} />}
+      {glass && <B p={[0, 2.0, d / 2]} s={[w, 0.02, 0.03]} m={M.chrome()} />}
       {/* rain shower & mixer on the back wall */}
       <B p={[0, 2.12, -d / 2 + 0.2]} s={[0.02, 0.02, 0.4]} m={M.chrome()} />
       <Cy p={[0, 2.1, -d / 2 + 0.38]} rt={0.11} h={0.015} m={M.chrome()} />
@@ -598,7 +611,7 @@ export function Door({ w = 0.9, h = 2.1, open = 1.4, color = "#3d3029", main = f
       <B p={[-w / 2 - 0.03, h / 2, 0]} s={[0.06, h, 0.27]} m={frame} />
       <B p={[w / 2 + 0.03, h / 2, 0]} s={[0.06, h, 0.27]} m={frame} />
       <B p={[0, h + 0.03, 0]} s={[w + 0.12, 0.06, 0.27]} m={frame} />
-      <group position={[-w / 2, 0, 0.04]} rotation={[0, -open, 0]}>
+      <group name={main ? undefined : "door-leaf"} position={[-w / 2, 0, 0.04]} rotation={[0, -open, 0]}>
         <B p={[w / 2, h / 2, 0]} s={[w - 0.01, h - 0.01, main ? 0.05 : 0.035]} m={M.wood(color)} />
         {main && <B p={[w / 2, h / 2, 0.028]} s={[w - 0.2, h - 0.3, 0.005]} m={M.wood("#5d4330")} />}
         <B p={[w - 0.08, 1.0, 0.035]} s={[0.12, 0.02, 0.025]} m={M.chrome()} />
@@ -609,25 +622,46 @@ export function Door({ w = 0.9, h = 2.1, open = 1.4, color = "#3d3029", main = f
 }
 
 /** sliding glass door to the balcony: two framed panels, one slid open */
+/**
+ * Two-panel aluminium slider to the balcony. The left panel is fixed; the right one glides open on its own
+ * as you walk up to it (camera within ~2 m) and closes again once you move away.
+ */
 export function SlidingDoor({ w, h = 2.3 }: { w: number; h?: number }) {
   const fr = M.plain("#3a3a3d", 0.4, 0.6);
   const pw = w / 2 + 0.03;
+  const root = useRef<THREE.Group>(null);
+  const slider = useRef<THREE.Group>(null);
+  const st = useRef({ open: 0, p: new THREE.Vector3() });
+  useFrame(({ camera }, dt) => {
+    if (!root.current || !slider.current) return;
+    const k = st.current;
+    root.current.getWorldPosition(k.p);
+    const near = Math.hypot(camera.position.x - k.p.x, camera.position.z - k.p.z) < 2.0 && Math.abs(camera.position.y - k.p.y) < 3;
+    const target = near ? 1 : 0;
+    if (Math.abs(target - k.open) < 1e-3) return;
+    // ease in/out over ~0.7 s
+    k.open += Math.sign(target - k.open) * Math.min(Math.abs(target - k.open), Math.min(dt, 0.05) * 1.5);
+    const e = k.open * k.open * (3 - 2 * k.open);
+    slider.current.position.x = w / 4 - 0.02 - e * (w / 2 - 0.06);
+  });
+  const panel = (
+    <>
+      <B p={[0, h / 2, 0]} s={[pw, h, 0.012]} m={M.glass()} />
+      <B p={[-pw / 2, h / 2, 0]} s={[0.04, h, 0.04]} m={fr} />
+      <B p={[pw / 2, h / 2, 0]} s={[0.04, h, 0.04]} m={fr} />
+      <B p={[0, h - 0.02, 0]} s={[pw, 0.04, 0.04]} m={fr} />
+      <B p={[0, 0.04, 0]} s={[pw, 0.04, 0.04]} m={fr} />
+    </>
+  );
   return (
-    <group>
+    <group ref={root}>
       <B p={[0, h + 0.02, 0]} s={[w, 0.05, 0.1]} m={fr} />
       <B p={[0, 0.015, 0]} s={[w, 0.03, 0.1]} m={fr} />
-      {[
-        [-w / 4 + 0.02, -0.025],
-        [-w / 4 + 0.1, 0.025],
-      ].map(([x, z], i) => (
-        <group key={i} position={[x, 0, z]}>
-          <B p={[0, h / 2, 0]} s={[pw, h, 0.012]} m={M.glass()} />
-          <B p={[-pw / 2, h / 2, 0]} s={[0.04, h, 0.04]} m={fr} />
-          <B p={[pw / 2, h / 2, 0]} s={[0.04, h, 0.04]} m={fr} />
-          <B p={[0, h - 0.02, 0]} s={[pw, 0.04, 0.04]} m={fr} />
-          <B p={[0, 0.04, 0]} s={[pw, 0.04, 0.04]} m={fr} />
-        </group>
-      ))}
+      <group position={[-w / 4 + 0.02, 0, -0.025]}>{panel}</group>
+      <group ref={slider} position={[w / 4 - 0.02, 0, 0.025]}>
+        {panel}
+        <B p={[-pw / 2 + 0.06, 1.05, 0.03]} s={[0.025, 0.35, 0.025]} m={M.chrome()} />
+      </group>
     </group>
   );
 }

@@ -67,7 +67,116 @@ function cut(from: number, to: number, gaps: [number, number][]): [number, numbe
 /**
  * party: which unit-local sides touch a neighbouring unit (solid wall, no windows)
  */
+const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+
+/** true if two rooms of a traced plan are open to each other (no wall, no door leaf) */
+export function isOpenPair(t: UnitType, a: string, b: string) {
+  return !!t.plan?.open.some(([p, q]) => pairKey(p, q) === pairKey(a, b));
+}
+
+/**
+ * Walls for a unit traced from a real floor plan: doors only where the plan has them, open-plan pairs
+ * without walls, edges with no neighbour are the outside (windows / balcony railings), voids are solid.
+ */
+function computePlanWalls(t: UnitType, party: { left: boolean; right: boolean }): Seg[] {
+  const plan = t.plan!;
+  const segs: Seg[] = [];
+  const open = new Set(plan.open.map(([a, b]) => pairKey(a, b)));
+  const doors = new Map(plan.doors.map(([a, b, at]) => [pairKey(a, b), at] as const));
+  const voidEdges = plan.voids.flatMap((v) => edgesOf({ id: "", name: "", kind: "storage", ...v }));
+  const TOL = 0.02;
+
+  for (const room of t.rooms) {
+    for (const e of edgesOf(room)) {
+      const push = (a: number, b: number, kind: SegKind) => {
+        if (b - a < 0.01) return;
+        if (e.axis === "x") segs.push({ x1: a, z1: e.at, x2: b, z2: e.at, kind, nx: e.nx, nz: e.nz, room: room.id });
+        else segs.push({ x1: e.at, z1: a, x2: e.at, z2: b, kind, nx: e.nx, nz: e.nz, room: room.id });
+      };
+      const opposite = (oe: Edge) => oe.axis === e.axis && Math.abs(oe.at - e.at) < EPS && !(oe.nx === e.nx && oe.nz === e.nz);
+      const covered: [number, number][] = [];
+
+      for (const other of t.rooms) {
+        if (other === room) continue;
+        for (const oe of edgesOf(other)) {
+          if (!opposite(oe)) continue;
+          const a = Math.max(e.from, oe.from), b = Math.min(e.to, oe.to);
+          if (b - a < TOL) continue;
+          covered.push([a, b]);
+          const k = pairKey(room.id, other.id);
+          if (open.has(k)) continue;
+          // the balcony side of a balcony/room edge is drawn by the room
+          if (room.kind === "balcony" && other.kind !== "balcony") continue;
+          const bal = room.kind === "balcony" || other.kind === "balcony";
+          const gaps: [number, number][] = [];
+          if (doors.has(k)) {
+            const half = bal ? Math.max(0.4, Math.min(1.1, (b - a) / 2 - 0.25)) : Math.min(0.45, (b - a) / 2 - 0.04);
+            const want = doors.get(k) ?? (a + b) / 2;
+            const c = Math.min(Math.max(want, a + half), b - half);
+            gaps.push([c - half, c + half]);
+          }
+          for (const [p, q] of cut(a, b, gaps)) push(p, q, bal ? "window" : "solid");
+        }
+      }
+
+      for (const ve of voidEdges) {
+        if (!opposite(ve)) continue;
+        const a = Math.max(e.from, ve.from), b = Math.min(e.to, ve.to);
+        if (b - a < TOL) continue;
+        covered.push([a, b]);
+        push(a, b, "solid");
+      }
+
+      // whatever is left faces the outside
+      for (const [a, b] of cut(e.from, e.to, covered)) {
+        let kind: SegKind = room.kind === "balcony" ? "railing" : room.kind === "bath" ? "solid" : "window";
+        const partySide = e.axis === "z" && ((Math.abs(e.at) < EPS && party.left) || (Math.abs(e.at - t.width) < EPS && party.right));
+        if (partySide) kind = "solid";
+        if (kind === "window" && b - a < 0.6) kind = "solid";
+        const gaps: [number, number][] = [];
+        if (room.id === plan.entry.room && e.axis === "x" && e.nz === 1) {
+          // the front door, from the common lobby
+          kind = "solid";
+          const half = Math.min(0.5, (b - a) / 2 - 0.05);
+          const c = Math.min(Math.max(plan.entry.at ?? (a + b) / 2, a + half), b - half);
+          gaps.push([c - half, c + half]);
+        }
+        if (kind === "window" && !gaps.length) {
+          // a real window, centred, with solid wall either side (living rooms keep their full-width glazing)
+          const W = WINDOW_W[room.kind];
+          if (W !== undefined) {
+            const w = Math.min(W, b - a - 0.5);
+            if (w < 0.6) kind = "solid";
+            else {
+              const c = (a + b) / 2;
+              push(a, c - w / 2, "solid");
+              push(c - w / 2, c + w / 2, "window");
+              push(c + w / 2, b, "solid");
+              continue;
+            }
+          }
+        }
+        for (const [p, q] of cut(a, b, gaps)) push(p, q, kind);
+      }
+    }
+  }
+  return segs;
+}
+
+/** window width on an outside wall, by room kind (missing = glazed wall to wall) */
+const WINDOW_W: Partial<Record<Room["kind"], number>> = {
+  bedroom: 1.5,
+  master: 1.8,
+  kitchen: 1.2,
+  dining: 1.8,
+  utility: 0.9,
+  passage: 0.9,
+  walkin: 0.9,
+  storage: 0.6,
+};
+
 export function computeWalls(t: UnitType, party: { left: boolean; right: boolean }): Seg[] {
+  if (t.plan) return computePlanWalls(t, party);
   const segs: Seg[] = [];
   const W = t.width;
   const D = t.depth;
@@ -183,6 +292,14 @@ export function freeSpot(s: SideInfo, len: number, opts: { avoidGlass?: boolean;
     if (best === null || Math.abs(c - prefer) < Math.abs(best - prefer)) best = c;
   }
   return best;
+}
+
+/**
+ * Hinge position of a door in the gap [a, b] on this side: the end nearer a corner, so the open leaf folds back
+ * against the wall instead of standing in the middle of the room.
+ */
+export function doorHinge(s: SideInfo, a: number, b: number) {
+  return a - s.from <= s.to - b ? a : b;
 }
 
 /** length of solid, door-free wall on a side */

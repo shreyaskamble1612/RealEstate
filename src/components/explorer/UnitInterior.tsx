@@ -36,6 +36,9 @@ const FLOOR_FINISH: Partial<Record<RoomKind, Parameters<typeof tiled>[0]>> = {
   pantry: "office-floor",
   showroom: "vitrified",
   storage: "office-floor",
+  dining: "vitrified",
+  passage: "vitrified",
+  walkin: "vitrified",
 };
 
 function WallPiece({ x, z, len, alongX, y, h, material }: { x: number; z: number; len: number; alongX: boolean; y: number; h: number; material: THREE.Material }) {
@@ -56,7 +59,7 @@ export function UnitInterior({ unit, furnished = true, detail = true, ceiling = 
   const frameMat = mat("#3a3a3e", { metal: 0.6, rough: 0.4 });
 
   return (
-    <group position={[unit.tower.x + o.x, y, unit.tower.z + o.z]} rotation={[0, o.rot, 0]}>
+    <group name={`interior-${unit.id}`} position={[unit.tower.x + o.x, y, unit.tower.z + o.z]} rotation={[0, o.rot, 0]}>
       {/* floors */}
       {t.rooms.map((r) => {
         const finish = FLOOR_FINISH[r.kind];
@@ -68,6 +71,10 @@ export function UnitInterior({ unit, furnished = true, detail = true, ceiling = 
               : mat(FLOOR_COLORS[r.kind] ?? "#ccc", { rough: r.kind === "bath" || r.kind === "kitchen" ? 0.4 : 0.75 });
         return <mesh key={r.id} geometry={boxGeo} material={m} position={[r.x + r.w / 2, 0.02, r.z + r.d / 2]} scale={[r.w, 0.04, r.d]} receiveShadow />;
       })}
+      {/* ducts & shafts from the real plan: closed, full height */}
+      {t.plan?.voids.map((v, i) => (
+        <mesh key={`void${i}`} geometry={boxGeo} material={wallMat} position={[v.x + v.w / 2, WALL_H / 2, v.z + v.d / 2]} scale={[v.w, WALL_H, v.d]} />
+      ))}
       {/* skirting under solid walls */}
       {detail &&
         segs
@@ -105,9 +112,12 @@ export function UnitInterior({ unit, furnished = true, detail = true, ceiling = 
       {/* realistic furniture, fittings, doors & curtains */}
       {furnished && detail && (
         <>
-          {t.rooms.map((r) => (
-            <RoomFurniture key={r.id} t={t} room={r} segs={segs} night={night} ceiling={ceiling} />
-          ))}
+          {/* every direct child of this group is one piece of furniture: the walkthrough reads their boxes to avoid them */}
+          <group name="furniture">
+            {t.rooms.map((r) => (
+              <RoomFurniture key={r.id} t={t} room={r} segs={segs} night={night} ceiling={ceiling} />
+            ))}
+          </group>
           <Openings t={t} segs={segs} night={night} />
         </>
       )}

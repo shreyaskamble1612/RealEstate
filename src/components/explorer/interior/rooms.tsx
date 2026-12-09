@@ -1,6 +1,6 @@
 "use client";
 import type { Room, UnitType } from "@/data/project";
-import { roomSides, freeSpot, type Seg, type Side, type SideInfo, WALL_T } from "../layout";
+import { roomSides, freeSpot, isOpenPair, doorHinge, type Seg, type Side, type SideInfo, WALL_T } from "../layout";
 import { M, B, tiled } from "./kit";
 import * as P from "./pieces";
 
@@ -151,84 +151,195 @@ function Living({ r, s, night, ceiling }: { r: Room; s: Record<Side, SideInfo>; 
 
 /* ================================================================== bedrooms */
 
-function Bedroom({ r, s, night, ceiling, master }: { r: Room; s: Record<Side, SideInfo>; night: boolean; ceiling: boolean; master: boolean }) {
-  const out: React.ReactNode[] = [];
-  const placed: Rect[] = [];
-  const bw = master && Math.min(r.w, r.d) >= 3.6 ? 1.8 : Math.min(r.w, r.d) >= 3 ? 1.5 : 1.2;
-  const bl = 2.05;
-  let bed: { side: Side; at: number; stands: boolean } | null = null;
-  for (const sd of ["z0", "x0", "x1", "z1"] as Side[]) {
-    if (perp(r, sd) < bl + 0.75) continue;
-    for (const stands of [true, false]) {
-      const len = bw + 0.4 + (stands ? 1.0 : 0);
-      const at = freeSpot(s[sd], len, { avoidGlass: true });
-      if (at !== null) {
-        bed = { side: sd, at, stands };
-        break;
+export type BedItem = { kind: "bed" | "stand" | "wardrobe" | "dresser" | "desk"; side: Side; along: number; w: number; depth: number };
+const BED_SIZES = [1.8, 1.5, 1.2]; // king, queen, double
+
+/**
+ * Furniture plan for a bedroom. Every piece stands against a wall, out of the door swing and off the windows,
+ * and keeps walking space in front of it:
+ * bed (headboard on a solid wall, bedside tables with lamps both sides), wardrobe in a corner,
+ * dressing table + stool (master) or study desk (other bedrooms).
+ */
+export function bedroomLayout(r: Room, s: Record<Side, SideInfo>, master: boolean, leafHere: (sd: Side, a: number, b: number) => boolean = () => true, walkin = false) {
+  const SIDES: Side[] = ["z0", "z1", "x0", "x1"];
+  const along0 = (sd: Side) => (sd[0] === "z" ? r.x : r.z);
+  const short = Math.min(r.w, r.d);
+  const bwPref = master && short >= 3.4 ? 1.8 : short >= 3 ? 1.5 : 1.2;
+  const bl = 2.15; // mattress + headboard
+  // standing room in every doorway, plus the open leaf where it swings into this room
+  const doorZones: Rect[] = SIDES.flatMap((sd) =>
+    s[sd].doors.flatMap(([a, b]) => [
+      rectOf(r, sd, (a + b) / 2, b - a + 0.1, 0.8),
+      ...(leafHere(sd, a, b) ? [rectOf(r, sd, doorHinge(s[sd], a, b), 0.2, b - a + 0.05)] : []),
+    ]),
+  );
+  const inRoom = (rc: Rect) => rc[0] >= r.x + IN - 0.01 && rc[1] >= r.z + IN - 0.01 && rc[2] <= r.x + r.w - IN + 0.01 && rc[3] <= r.z + r.d - IN + 0.01;
+  const onWall = (sd: Side, c: number, len: number, glassOk = false) => {
+    const lo = c - len / 2, hi = c + len / 2;
+    const inner0 = along0(sd) + IN, inner1 = along0(sd) + sideLen(r, sd) - IN;
+    if (lo < inner0 - 0.01 || hi > inner1 + 0.01) return false;
+    if (s[sd].doors.some(([a, b]) => lo < b + 0.08 && hi > a - 0.08)) return false;
+    if (!glassOk && s[sd].glass.some(([a, b]) => lo < b && hi > a)) return false;
+    return true;
+  };
+  const steps = (sd: Side, len: number) => {
+    const out: number[] = [];
+    for (let c = along0(sd) + IN + len / 2; c <= along0(sd) + sideLen(r, sd) - IN - len / 2 + 1e-6; c += 0.05) out.push(c);
+    return out;
+  };
+  const doorSides = SIDES.filter((sd) => s[sd].doors.length);
+  type Plan = { items: BedItem[]; bodies: Rect[]; clears: Rect[]; score: number };
+  const ok = (P: Plan, body: Rect, clear: Rect[]) =>
+    inRoom(body) && ![...P.bodies, ...P.clears, ...doorZones].some((b) => hits(body, b)) && !clear.some((c) => !inRoom(c) || P.bodies.some((b) => hits(c, b)));
+  const commit = (P: Plan, it: BedItem, body: Rect, clear: Rect[]) => {
+    P.items.push(it);
+    P.bodies.push(body);
+    P.clears.push(...clear);
+  };
+
+  // 1. bed candidates: every wall position with two / one / no bedside tables
+  type BedCand = { sd: Side; c: number; bw: number; stands: number[]; score: number };
+  const beds: BedCand[] = [];
+  const STAND = 0.48;
+  for (const bw of BED_SIZES.filter((b) => b <= bwPref && b >= bwPref - 0.3)) {
+  const sOff = bw / 2 + 0.2 + STAND / 2;
+  for (const sd of SIDES) {
+    if (perp(r, sd) - IN * 2 < bl + 0.5) continue;
+    for (const c of steps(sd, bw + 0.34)) {
+      if (!onWall(sd, c, bw + 0.34)) continue;
+      const body = rectOf(r, sd, c, bw + 0.1, bl);
+      if (!inRoom(body) || doorZones.some((d) => hits(body, d))) continue;
+      if (!inRoom(rectOf(r, sd, c, bw + 0.1, bl + 0.5))) continue; // room to walk past the foot
+      const sideRoom = [-1, 1].filter((k) => inRoom(rectOf(r, sd, c + k * (bw / 2 + 0.3), 0.5, bl)));
+      if (!sideRoom.length) continue;
+      const stands = [-1, 1].filter((k) => onWall(sd, c + k * sOff, STAND, true) && inRoom(rectOf(r, sd, c + k * sOff, STAND, 0.42)) && !doorZones.some((d) => hits(rectOf(r, sd, c + k * sOff, STAND, 0.42), d)));
+      const mid = along0(sd) + sideLen(r, sd) / 2;
+      const score =
+        stands.length * 60 +
+        (s[sd].doors.length ? 0 : 20) +
+        (s[sd].glass.length ? 0 : 12) +
+        (doorSides.includes(opposite[sd]) ? 0 : 6) + // not facing straight into the door (privacy)
+        sideRoom.length * 8 +
+        (bw === bwPref ? 25 : 0) -
+        Math.abs(c - mid) * 15;
+      beds.push({ sd, c, bw, stands, score });
+    }
+  }
+  }
+  beds.sort((a, b) => b.score - a.score);
+
+  // 2–3. for each of the best bed positions, fit the wardrobe and the dressing table / desk; keep the best whole room
+  const fill = (bed: BedCand | null): Plan => {
+    const P: Plan = { items: [], bodies: [], clears: [], score: bed?.score ?? -500 };
+    if (bed) {
+      const { sd, c, bw } = bed;
+      const sOff = bw / 2 + 0.2 + STAND / 2;
+      commit(P, { kind: "bed", side: sd, along: c, w: bw, depth: bl }, rectOf(r, sd, c, bw + 0.1, bl), [rectOf(r, sd, c, bw + 0.1, bl + 0.5)]);
+      for (const k of bed.stands) {
+        const a = c + k * sOff;
+        commit(P, { kind: "stand", side: sd, along: a, w: STAND, depth: 0.42 }, rectOf(r, sd, a, STAND, 0.42), []);
       }
     }
-    if (bed) break;
-  }
-  if (bed) {
-    const { side, at, stands } = bed;
-    out.push(
-      <Piece key="bed" r={r} side={side} along={at} depth={bl + 0.1}>
-        <group position={[0, 0, 0.05]}>
-          <P.Bed w={bw} duvet={master ? "#8f8a84" : "#c9c2b8"} />
-        </group>
-      </Piece>,
-    );
-    placed.push(rectOf(r, side, at, bw + 0.4, bl + 0.5));
-    if (stands)
-      for (const k of [-1, 1]) {
-        const a = at + k * (bw / 2 + 0.45);
-        out.push(
-          <Piece key={`ns${k}`} r={r} side={side} along={a} depth={0.4}>
-            <P.Nightstand night={night} />
-          </Piece>,
-        );
-        placed.push(rectOf(r, side, a, 0.5, 0.45));
+    // wardrobe: the widest that fits, into a corner
+    let wd: { it: BedItem; body: Rect; clear: Rect[]; score: number } | null = null;
+    // (not needed when the room has its own walk-in wardrobe)
+    for (const ww of walkin ? [] : [2.1, 1.8, 1.5, 1.2, 0.9]) {
+      for (const sd of SIDES)
+        for (const c of steps(sd, ww)) {
+          if (!onWall(sd, c, ww)) continue;
+          const body = rectOf(r, sd, c, ww, 0.6);
+          const clear = [rectOf(r, sd, c, ww, 1.15)];
+          if (!ok(P, body, clear)) continue;
+          const toCorner = Math.min(c - ww / 2 - (along0(sd) + IN), along0(sd) + sideLen(r, sd) - IN - (c + ww / 2));
+          const sc = 100 + ww * 40 - toCorner * 15;
+          if (!wd || sc > wd.score) wd = { it: { kind: "wardrobe", side: sd, along: c, w: ww, depth: 0.6 }, body, clear, score: sc };
+        }
+      if (wd) break;
+    }
+    const wdBest = wd as { it: BedItem; body: Rect; clear: Rect[]; score: number } | null;
+    if (wdBest) {
+      commit(P, wdBest.it, wdBest.body, wdBest.clear);
+      P.score += wdBest.score;
+    }
+    // dressing table + stool (master) or study desk + chair
+    const dd = master ? 0.45 : 0.55;
+    let dk: { it: BedItem; body: Rect; clear: Rect[]; score: number } | null = null;
+    for (const dw of master ? [1.0, 0.8] : [1.2, 1.0])
+    for (const sd of SIDES)
+      for (const c of steps(sd, dw)) {
+        if (!onWall(sd, c, dw)) continue;
+        const body = rectOf(r, sd, c, dw, dd);
+        const clear = [rectOf(r, sd, c, dw, dd + 0.7)];
+        if (!ok(P, body, clear)) continue;
+        const bedC = bed ? place(r, bed.sd, bed.c, bl) : null;
+        const p = place(r, sd, c, dd);
+        const dist = bedC ? Math.hypot(p.x - bedC.x, p.z - bedC.z) : 0;
+        const sc = 80 + dw * 10 - dist * 3 + (s[sd].doors.length ? -3 : 0);
+        if (!dk || sc > dk.score) dk = { it: { kind: master ? "dresser" : "desk", side: sd, along: c, w: dw, depth: dd }, body, clear, score: sc };
       }
-    out.push(
-      <Piece key="art" r={r} side={side} along={at} depth={0.03} y={1.72}>
-        <P.WallArt w={Math.min(1.2, bw * 0.7)} h={0.5} v={master ? 2 : 1} />
-      </Piece>,
-    );
+    const dkBest = dk as { it: BedItem; body: Rect; clear: Rect[]; score: number } | null;
+    if (dkBest) {
+      commit(P, dkBest.it, dkBest.body, dkBest.clear);
+      P.score += dkBest.score;
+    }
+    return P;
+  };
+  // distinct-enough bed positions (every 15 cm), best first
+  const tried: BedCand[] = [];
+  for (const b of beds) {
+    if (tried.length >= 90) break;
+    if (tried.some((t) => t.sd === b.sd && t.bw === b.bw && Math.abs(t.c - b.c) < 0.14 && t.stands.length === b.stands.length)) continue;
+    tried.push(b);
   }
-  // wardrobe on the best remaining solid wall
-  let wardrobeDone = false;
-  for (const sd of (["x1", "x0", "z0", "z1"] as Side[]).filter((x) => x !== bed?.side)) {
-    for (const ww of [2.1, 1.8, 1.5, 1.2]) {
-      if (ww > sideLen(r, sd) - 0.3) continue;
-      const at = freeSpot(s[sd], ww, { avoidGlass: true });
-      if (at === null) continue;
-      const rc = rectOf(r, sd, at, ww, 0.6 + 0.6);
-      if (placed.some((p) => hits(p, rc))) continue;
+  let bestPlan = fill(null);
+  for (const b of tried) {
+    const P = fill(b);
+    if (P.score > bestPlan.score) bestPlan = P;
+  }
+  const { items, bodies, clears } = bestPlan;
+  return { items, bodies, clears, doorZones };
+}
+
+/** does this room open straight into a walk-in wardrobe? */
+export function hasWalkin(t: UnitType, room: Room) {
+  const ids = new Set(t.rooms.filter((o) => o.kind === "walkin").map((o) => o.id));
+  return [...(t.plan?.doors ?? []), ...(t.plan?.open ?? [])].some(([a, b]) => (a === room.id && ids.has(b)) || (b === room.id && ids.has(a)));
+}
+
+function Bedroom({ r, s, night, ceiling, master, leafHere, walkin }: { r: Room; s: Record<Side, SideInfo>; night: boolean; ceiling: boolean; master: boolean; leafHere: (sd: Side, a: number, b: number) => boolean; walkin: boolean }) {
+  const out: React.ReactNode[] = [];
+  const L = bedroomLayout(r, s, master, leafHere, walkin);
+  for (const it of L.items) {
+    const key = `${it.kind}${it.along.toFixed(2)}`;
+    if (it.kind === "bed")
       out.push(
-        <Piece key="wd" r={r} side={sd} along={at} depth={0.6}>
-          <P.Wardrobe w={ww} color={master ? "#3a2e27" : "#463830"} />
+        <Piece key={key} r={r} side={it.side} along={it.along} depth={it.depth}>
+          <group position={[0, 0, 0.05]}>
+            <P.Bed w={it.w} duvet={master ? "#8f8a84" : "#c9c2b8"} />
+          </group>
+        </Piece>,
+        <Piece key="art" r={r} side={it.side} along={it.along} depth={0.03} y={1.72}>
+          <P.WallArt w={Math.min(1.2, it.w * 0.7)} h={0.5} v={master ? 2 : 1} />
         </Piece>,
       );
-      placed.push(rc);
-      wardrobeDone = true;
-      break;
-    }
-    if (wardrobeDone) break;
-  }
-  // study desk (kids/guest) or dresser (master)
-  for (const sd of ["x0", "x1", "z1", "z0"] as Side[]) {
-    const len = master ? 1.0 : 1.2;
-    const at = freeSpot(s[sd], len, { avoidGlass: !master });
-    if (at === null) continue;
-    const rc = rectOf(r, sd, at, len, master ? 0.5 : 1.25);
-    if (placed.some((p) => hits(p, rc))) continue;
-    out.push(
-      <Piece key="desk" r={r} side={sd} along={at} depth={master ? 0.45 : 0.55}>
-        {master ? <P.Dresser /> : <P.StudyDesk night={night} />}
-      </Piece>,
-    );
-    placed.push(rc);
-    break;
+    else if (it.kind === "stand")
+      out.push(
+        <Piece key={key} r={r} side={it.side} along={it.along} depth={0.4}>
+          <P.Nightstand night={night} />
+        </Piece>,
+      );
+    else if (it.kind === "wardrobe")
+      out.push(
+        <Piece key={key} r={r} side={it.side} along={it.along} depth={0.6}>
+          <P.Wardrobe w={it.w} color={master ? "#3a2e27" : "#463830"} />
+        </Piece>,
+      );
+    else
+      out.push(
+        <Piece key={key} r={r} side={it.side} along={it.along} depth={it.depth}>
+          {it.kind === "dresser" ? <P.Dresser night={night} w={it.w} /> : <P.StudyDesk night={night} w={it.w} />}
+        </Piece>,
+      );
   }
   // plant in a free corner
   const corners: [number, number][] = [
@@ -237,7 +348,10 @@ function Bedroom({ r, s, night, ceiling, master }: { r: Room; s: Record<Side, Si
     [r.x + r.w - IN - 0.3, r.z + IN + 0.3],
     [r.x + IN + 0.3, r.z + IN + 0.3],
   ];
-  const c = corners.find(([x, z]) => !placed.some((p) => hits(p, [x - 0.3, z - 0.3, x + 0.3, z + 0.3])) && !Object.values(s).some((sd) => sd.doors.some(([a, b]) => (sd.side[0] === "z" ? x : z) > a - 0.5 && (sd.side[0] === "z" ? x : z) < b + 0.5)));
+  const c = corners.find(([x, z]) => {
+    const rc: Rect = [x - 0.3, z - 0.3, x + 0.3, z + 0.3];
+    return ![...L.bodies, ...L.clears, ...L.doorZones].some((p) => hits(p, rc));
+  });
   if (c) out.push(<P.PottedPlant key="pl" kind={master ? "areca" : "snake"} size={master ? 1 : 0.9} p={[c[0], 0, c[1]]} />);
   if (ceiling)
     out.push(
@@ -250,10 +364,29 @@ function Bedroom({ r, s, night, ceiling, master }: { r: Room; s: Record<Side, Si
 
 /* ================================================================== kitchen / pantry */
 
+/**
+ * Shorten a run of fitted furniture (`depth` deep along wall `sd`) so it leaves 0.9 m of standing room in front
+ * of every doorway in the walls it runs into. null if nothing useful is left.
+ */
+function clearOfDoors(r: Room, s: Record<Side, SideInfo>, sd: Side, iv: [number, number] | null, depth: number): [number, number] | null {
+  if (!iv) return null;
+  const doorAreas: Rect[] = (["z0", "z1", "x0", "x1"] as Side[]).flatMap((q) => s[q].doors.map(([a, b]) => rectOf(r, q, (a + b) / 2, b - a + 0.15, 0.9)));
+  let [a, b] = iv;
+  const blocked = () => doorAreas.some((d) => hits(rectOf(r, sd, (a + b) / 2, b - a, depth), d));
+  for (let k = 0; k < 80 && b - a > 0.3 && blocked(); k++) {
+    // shave from whichever end is touching a doorway
+    if (doorAreas.some((d) => hits(rectOf(r, sd, a + 0.15, 0.3, depth), d))) a += 0.05;
+    else b -= 0.05;
+  }
+  return blocked() ? null : [a, b];
+}
+
 function Kitchen({ r, s, night, pantry }: { r: Room; s: Record<Side, SideInfo>; night: boolean; pantry?: boolean }) {
   const out: React.ReactNode[] = [];
+  // counters stop short of any doorway in the walls they run into
+  const trim = (sd: Side, iv: [number, number] | null) => clearOfDoors(r, s, sd, iv, 0.7);
   const opts = (["z0", "x0", "x1", "z1"] as Side[])
-    .map((sd) => ({ sd, iv: longest(freeIntervals(s[sd], false)) }))
+    .map((sd) => ({ sd, iv: trim(sd, longest(freeIntervals(s[sd], false))) }))
     .filter((o): o is { sd: Side; iv: [number, number] } => !!o.iv && o.iv[1] - o.iv[0] >= 1.2)
     .sort((a, b) => b.iv[1] - b.iv[0] - (a.iv[1] - a.iv[0]));
   if (!opts.length) return null;
@@ -322,43 +455,159 @@ function Bath({ r, s, night, commercial }: { r: Room; s: Record<Side, SideInfo>;
       );
     }
   }
-  const longZ = r.d >= r.w;
-  const longSides: Side[] = longZ ? ["x0", "x1"] : ["z0", "z1"];
-  const shortSides: Side[] = longZ ? ["z0", "z1"] : ["x0", "x1"];
-  const doorOf = (sd: Side) => s[sd].doors.length > 0;
-  const far = shortSides.find((sd) => !doorOf(sd)) ?? shortSides[1];
-  const near = opposite[far];
-  const L = longZ ? r.d : r.w;
-  const start = longZ ? r.z : r.x;
-  const farEnd = far === "z1" || far === "x1";
-  const showerDepth = commercial ? 0 : Math.min(1.1, L * 0.32);
-  // along-coordinate helpers measured from the door end
-  const fromNear = (d: number) => (farEnd ? start + d : start + L - d);
-  const wallA = longSides.find((sd) => !doorOf(sd)) ?? longSides[0];
-  if (!commercial)
+  const L = bathLayout(r, s, commercial);
+  if (L.shower)
     out.push(
-      <Piece key="sh" r={r} side={far} along={longZ ? r.x + r.w / 2 : r.z + r.d / 2} depth={showerDepth}>
-        <P.ShowerZone w={(longZ ? r.w : r.d) - IN * 2} d={showerDepth} night={night} />
+      <Piece key="sh" r={r} side={L.shower.side} along={L.shower.along} depth={L.shower.depth}>
+        <P.ShowerZone w={L.shower.w} d={L.shower.depth} night={night} glass={L.shower.glass} />
       </Piece>,
     );
-  const usable = L - showerDepth - IN * 2;
+  if (L.vanity)
+    out.push(
+      <Piece key="van" r={r} side={L.vanity.side} along={L.vanity.along} depth={0.46}>
+        <P.Vanity night={night} w={L.vanity.w} />
+      </Piece>,
+    );
   out.push(
-    <Piece key="van" r={r} side={wallA} along={fromNear(IN + Math.min(0.75, usable * 0.3))} depth={0.46}>
-      <P.Vanity night={night} w={Math.min(0.75, (longZ ? r.w : r.d) - 0.6)} />
-    </Piece>,
-    <Piece key="wc" r={r} side={wallA} along={fromNear(IN + Math.min(usable - 0.35, 1.55))} depth={0.62}>
+    <Piece key="wc" r={r} side={L.wc.side} along={L.wc.along} depth={0.62}>
       <P.WC />
     </Piece>,
   );
-  const wallB = opposite[wallA];
-  if (!doorOf(wallB) || commercial)
+  if (L.rail)
     out.push(
-      <Piece key="tr" r={r} side={wallB} along={fromNear(IN + usable * 0.55)} depth={0.06}>
+      <Piece key="tr" r={r} side={L.rail.side} along={L.rail.along} depth={0.06}>
         <P.TowelRail color={commercial ? "#e6e1d4" : "#4f8a8b"} />
       </Piece>,
     );
-  void near;
   return <>{out}</>;
+}
+
+type BathItem = { side: Side; along: number; w: number; depth: number; glass?: boolean };
+
+/**
+ * Where the shower, vanity, WC and towel rail go in a bathroom (positions along walls, unit-local).
+ * Real Indian bathrooms are tight (often 1.45 m wide), so this searches every wall for a layout where nothing
+ * overlaps: not the shower, not each other, not the door swing, and the WC and basin keep room in front of them.
+ * Preferences: shower across a short end away from the door, WC far from the door, basin near the door.
+ */
+export function bathLayout(r: Room, s: Record<Side, SideInfo>, commercial: boolean) {
+  const SIDES: Side[] = ["z0", "z1", "x0", "x1"];
+  const along0 = (sd: Side) => (sd[0] === "z" ? r.x : r.z);
+  const inner = (sd: Side) => sideLen(r, sd) - IN * 2;
+  const box = (it: BathItem, extra = 0): Rect => rectOf(r, it.side, it.along, it.w, it.depth + extra);
+  // the open door leaf stands ~perpendicular into the room at its hinge (see P.Door), plus standing room in the doorway
+  const doorZones: Rect[] = SIDES.flatMap((sd) =>
+    s[sd].doors.flatMap(([a, b]) => [rectOf(r, sd, (a + b) / 2, b - a, 0.45), rectOf(r, sd, doorHinge(s[sd], a, b), 0.16, b - a + 0.05)]),
+  );
+  const doorCentres = SIDES.flatMap((sd) =>
+    s[sd].doors.map(([a, b]) => {
+      const p = place(r, sd, (a + b) / 2, 0);
+      return [p.x, p.z] as [number, number];
+    }),
+  );
+  const distToDoor = (rc: Rect) => {
+    const cx = (rc[0] + rc[2]) / 2, cz = (rc[1] + rc[3]) / 2;
+    return doorCentres.length ? Math.min(...doorCentres.map(([x, z]) => Math.hypot(x - cx, z - cz))) : 0;
+  };
+  const free = (rc: Rect, blocked: Rect[]) => !blocked.some((b) => hits(rc, b));
+  const fits = (rc: Rect) => rc[0] >= r.x + IN - 0.01 && rc[1] >= r.z + IN - 0.01 && rc[2] <= r.x + r.w - IN + 0.01 && rc[3] <= r.z + r.d - IN + 0.01;
+  /** every position along every door-free stretch of wall, 5 cm apart */
+  const spots = (w: number, depth: number) => {
+    const out: BathItem[] = [];
+    for (const sd of SIDES) {
+      if (perp(r, sd) - IN * 2 < depth) continue;
+      const lo = along0(sd) + IN + w / 2, hi = along0(sd) + sideLen(r, sd) - IN - w / 2;
+      for (let c = lo; c <= hi + 1e-6; c += 0.05) out.push({ side: sd, along: c, w, depth });
+    }
+    return out;
+  };
+
+  // 1. shower options: a glass-screened zone across a whole wall without a door, as deep as fits (≥ 0.7 m)
+  const showerCands: (BathItem | null)[] = [];
+  if (!commercial) {
+    const L = Math.max(r.w, r.d);
+    const want = Math.max(0.8, Math.min(1.0, L * 0.35));
+    const cands: BathItem[] = [];
+    for (const sd of SIDES) {
+      if (s[sd].doors.length) continue;
+      for (const depth of [want, 0.9, 0.8, 0.7]) {
+        if (depth > want) continue;
+        const it = { side: sd, along: along0(sd) + sideLen(r, sd) / 2, w: inner(sd), depth, glass: true };
+        if (free(box(it), doorZones) && perp(r, sd) - IN * 2 - depth >= 0.9) {
+          cands.push(it);
+          break;
+        }
+      }
+    }
+    // short end first, then deeper, then farther from the door
+    const short = (sd: Side) => sideLen(r, sd) <= perp(r, sd);
+    cands.sort((a, b) => Number(short(b.side)) - Number(short(a.side)) || b.depth - a.depth || distToDoor(box(b)) - distToDoor(box(a)));
+    showerCands.push(...cands);
+  }
+  showerCands.push(null);
+
+  // 2–3. for each shower option, fit the WC, then the vanity, then (if no glazed shower) an open wet corner;
+  //      keep the option that fits the most, in the preference order above
+  const fill = (sh: BathItem | null) => {
+    const bodies: Rect[] = sh ? [box(sh)] : [];
+    const keepClear: Rect[] = [...doorZones, ...bodies];
+    // WC (0.72 wide, 0.7 deep, ~0.45 m clear in front), as far from the door as possible
+    const wc = spots(0.72, 0.7)
+      .filter((it) => fits(box(it, 0.45)) && free(box(it), keepClear) && free(box(it, 0.45), bodies))
+      .sort((p, q) => distToDoor(box(q)) - distToDoor(box(p)))[0];
+    if (!wc) return null;
+    bodies.push(box(wc));
+    keepClear.push(box(wc, 0.45));
+    // vanity: widest that fits, close to the door
+    let vanity: BathItem | null = null;
+    for (const w of [0.75, 0.6, 0.5]) {
+      const c = spots(w, 0.46)
+        .filter((it) => fits(box(it, 0.35)) && free(box(it), keepClear) && free(box(it, 0.35), bodies))
+        .sort((p, q) => distToDoor(box(p)) - distToDoor(box(q)));
+      if (c.length) {
+        vanity = c[0];
+        break;
+      }
+    }
+    if (vanity) {
+      bodies.push(box(vanity));
+      keepClear.push(box(vanity, 0.35));
+    }
+    // open wet corner (rain shower, mixer, bucket) on a free stretch of wall, clear of the door leaf
+    let shower = sh;
+    if (!shower && !commercial) {
+      for (const [w, d] of [[0.9, 0.5], [0.75, 0.42]]) {
+        const c = spots(w, d)
+          .filter((it) => fits(box(it)) && free(box(it), [...bodies, ...doorZones.filter((_, i) => i % 2 === 1)]))
+          .sort((p, q) => distToDoor(box(q)) - distToDoor(box(p)));
+        if (c[0]) {
+          shower = { ...c[0], glass: false };
+          break;
+        }
+      }
+    }
+    if (shower) bodies.push(box(shower));
+    return { shower, vanity, wc, bodies, score: 2 + (vanity ? 1 : 0) + (shower || commercial ? 1 : 0) };
+  };
+  let best: NonNullable<ReturnType<typeof fill>> | null = null;
+  for (const sh of showerCands) {
+    const f = fill(sh);
+    if (f && (!best || f.score > best.score)) best = f;
+  }
+  const fallbackWc: BathItem = { side: "z1", along: r.x + r.w / 2, w: 0.72, depth: 0.7 };
+  const { shower, vanity, wc, bodies } = best ?? { shower: null, vanity: null, wc: fallbackWc, bodies: [box(fallbackWc)] };
+
+  // 4. towel rail on a free bit of wall
+  let rail: { side: Side; along: number } | null = null;
+  for (const sd of SIDES) {
+    if (sd === wc.side || sd === vanity?.side || sd === shower?.side) continue;
+    const at = freeSpot(s[sd], 0.6, { avoidGlass: true });
+    if (at !== null && free(rectOf(r, sd, at, 0.6, 0.06), bodies)) {
+      rail = { side: sd, along: at };
+      break;
+    }
+  }
+  return { shower, vanity, wc, rail };
 }
 
 /* ================================================================== foyer / reception */
@@ -627,9 +876,127 @@ function Storage({ r, s }: { r: Room; s: Record<Side, SideInfo> }) {
   return <>{out}</>;
 }
 
+/* ================================================================== dining zone, passage, walk-in wardrobe */
+
+function Dining({ r, s, night, ceiling }: { r: Room; s: Record<Side, SideInfo>; night: boolean; ceiling: boolean }) {
+  const out: React.ReactNode[] = [];
+  const alongX = r.w >= r.d;
+  const long = Math.max(r.w, r.d), short = Math.min(r.w, r.d);
+  // dining rooms are walked through: keep ~0.7 m around the table and chairs (6-seater 1.8 × 1.8 m, 4-seater 1.3 × 1.8 m)
+  const seats = long >= 3.4 && short >= 2.9 ? 6 : 4;
+  // place the table (with chairs pulled out) where it leaves every doorway a clear walkway
+  const [fl, fd] = seats === 6 ? [1.8, 1.8] : [1.3, 1.8];
+  const doorAreas: Rect[] = (["z0", "z1", "x0", "x1"] as Side[]).flatMap((sd) => s[sd].doors.map(([a, b]) => rectOf(r, sd, (a + b) / 2, b - a + 0.2, 0.95)));
+  const gapTo = (q: Rect, d: Rect) => Math.hypot(Math.max(0, d[0] - q[2], q[0] - d[2]), Math.max(0, d[1] - q[3], q[1] - d[3]));
+  let spot = { x: r.x + r.w / 2, z: r.z + r.d / 2, rot: !alongX, score: -Infinity };
+  for (const rot of [!alongX, alongX]) {
+    const hx = (rot ? fd : fl) / 2, hz = (rot ? fl : fd) / 2;
+    for (let x = r.x + IN + hx; x <= r.x + r.w - IN - hx + 1e-6; x += 0.05)
+      for (let z = r.z + IN + hz; z <= r.z + r.d - IN - hz + 1e-6; z += 0.05) {
+        const q: Rect = [x - hx, z - hz, x + hx, z + hz];
+        const doorGap = doorAreas.length ? Math.min(...doorAreas.map((d) => gapTo(q, d))) : 1;
+        const score = Math.min(doorGap, 0.7) * 40 - Math.hypot(x - r.x - r.w / 2, z - r.z - r.d / 2) * 3 + (rot === !alongX ? 1 : 0);
+        if (score > spot.score) spot = { x, z, rot, score };
+      }
+  }
+  out.push(
+    <Free key="dine" x={spot.x} z={spot.z} ry={spot.rot ? Math.PI / 2 : 0}>
+      <P.DiningSet seats={seats} night={night} />
+    </Free>,
+  );
+  // art on the most solid wall
+  const best = (["z0", "z1", "x0", "x1"] as Side[])
+    .map((sd) => ({ sd, iv: longest(freeIntervals(s[sd], true)) }))
+    .filter((o): o is { sd: Side; iv: [number, number] } => !!o.iv && o.iv[1] - o.iv[0] >= 1.2)
+    .sort((a, b) => b.iv[1] - b.iv[0] - (a.iv[1] - a.iv[0]))[0];
+  if (best)
+    out.push(
+      <Piece key="art" r={r} side={best.sd} along={(best.iv[0] + best.iv[1]) / 2} depth={0.03} y={1.6}>
+        <P.WallArt w={Math.min(1.2, best.iv[1] - best.iv[0] - 0.3)} h={0.75} v={1} />
+      </Piece>,
+    );
+  if (ceiling)
+    out.push(
+      <group key="dl" position={[r.x + r.w / 2, 0, r.z + r.d / 2]}>
+        <P.DownLight night={night} />
+      </group>,
+    );
+  return <>{out}</>;
+}
+
+function Passage({ r, night, ceiling }: { r: Room; night: boolean; ceiling: boolean }) {
+  if (!ceiling) return null;
+  const alongX = r.w >= r.d;
+  const len = alongX ? r.w : r.d;
+  const n = Math.max(1, Math.round(len / 2.2));
+  return (
+    <>
+      {Array.from({ length: n }, (_, i) => {
+        const t = (i + 0.5) / n;
+        return (
+          <group key={i} position={[alongX ? r.x + t * r.w : r.x + r.w / 2, 0, alongX ? r.z + r.d / 2 : r.z + t * r.d]}>
+            <P.DownLight night={night} />
+          </group>
+        );
+      })}
+    </>
+  );
+}
+
+function WalkIn({ r, s, night, ceiling }: { r: Room; s: Record<Side, SideInfo>; night: boolean; ceiling: boolean }) {
+  const out: React.ReactNode[] = [];
+  // wardrobes along the solid walls, keeping a 0.75 m aisle
+  const room = Math.min(r.w, r.d);
+  const sides = (["z0", "z1", "x0", "x1"] as Side[]).filter((sd) => perp(r, sd) >= 0.6 + 0.75);
+  let used = 0;
+  for (const sd of sides.sort((a, b) => sideLen(r, b) - sideLen(r, a))) {
+    if (used >= (room >= 2.0 ? 2 : 1)) break;
+    if (used === 1 && room < 2.0) break;
+    const iv = clearOfDoors(r, s, sd, longest(freeIntervals(s[sd], true)), 0.6);
+    if (!iv || iv[1] - iv[0] < 0.7) continue;
+    const w = Math.min(2.4, iv[1] - iv[0]);
+    out.push(
+      <Piece key={sd} r={r} side={sd} along={(iv[0] + iv[1]) / 2} depth={0.6}>
+        <P.Wardrobe w={w} color="#3a2e27" />
+      </Piece>,
+    );
+    used++;
+  }
+  if (ceiling)
+    out.push(
+      <group key="dl" position={[r.x + r.w / 2, 0, r.z + r.d / 2]}>
+        <P.DownLight night={night} />
+      </group>,
+    );
+  return <>{out}</>;
+}
+
 /* ================================================================== doors, sliding doors & curtains for the whole unit */
 
-const PRIORITY: Record<string, number> = { bath: 5, bedroom: 4, master: 4, cabin: 4, conference: 4, storage: 3, pantry: 3, utility: 3, kitchen: 2 };
+const PRIORITY: Record<string, number> = { walkin: 3, bath: 5, bedroom: 4, master: 4, cabin: 4, conference: 4, storage: 3, pantry: 3, utility: 3, kitchen: 2 };
+
+/** the room on the other side of a door in `room`'s `sd` wall (undefined = the common lobby) */
+function across(t: UnitType, room: Room, sd: Side, a: number, b: number) {
+  const c = (a + b) / 2;
+  const edge = sd === "z0" ? room.z : sd === "z1" ? room.z + room.d : sd === "x0" ? room.x : room.x + room.w;
+  return t.rooms.find((o) => {
+    if (o === room) return false;
+    const oe = sd === "z0" ? o.z + o.d : sd === "z1" ? o.z : sd === "x0" ? o.x + o.w : o.x;
+    if (Math.abs(oe - edge) > 1e-3) return false;
+    const [lo, hi] = sd[0] === "z" ? [o.x, o.x + o.w] : [o.z, o.z + o.d];
+    return c > lo && c < hi;
+  });
+}
+
+/** does this doorway have a hinged leaf, and does it swing into `room`? (the higher-priority room draws it, inward) */
+export function leafSwingsInto(t: UnitType, room: Room, sd: Side, a: number, b: number) {
+  const other = across(t, room, sd, a, b);
+  if (!other) return !t.commercial; // the front door opens into the flat
+  if (other.kind === "balcony" || room.kind === "balcony" || isOpenPair(t, room.id, other.id)) return false;
+  if (other.kind === "walkin" || room.kind === "walkin") return false; // walk-in wardrobes: an open arch
+  const mine = PRIORITY[room.kind] ?? 1, theirs = PRIORITY[other.kind] ?? 1;
+  return !(mine < theirs || (mine === theirs && room.id > other.id));
+}
 
 export function Openings({ t, segs, night }: { t: UnitType; segs: Seg[]; night: boolean }) {
   const out: React.ReactNode[] = [];
@@ -641,16 +1008,12 @@ export function Openings({ t, segs, night }: { t: UnitType; segs: Seg[]; night: 
       for (const [a, b] of info.doors) {
         const c = (a + b) / 2;
         const edge = sd === "z0" ? room.z : sd === "z1" ? room.z + room.d : sd === "x0" ? room.x : room.x + room.w;
-        const other = t.rooms.find((o) => {
-          if (o === room) return false;
-          const oe = sd === "z0" ? o.z + o.d : sd === "z1" ? o.z : sd === "x0" ? o.x + o.w : o.x;
-          if (Math.abs(oe - edge) > 1e-3) return false;
-          const [lo, hi] = sd[0] === "z" ? [o.x, o.x + o.w] : [o.z, o.z + o.d];
-          return c > lo && c < hi;
-        });
+        const other = across(t, room, sd, a, b);
         const ry = sd === "z0" ? 0 : sd === "z1" ? Math.PI : sd === "x0" ? Math.PI / 2 : -Math.PI / 2;
         const pos: [number, number, number] = sd[0] === "z" ? [c, 0, edge] : [edge, 0, c];
         const w = b - a;
+        // open-plan connection: no door leaf
+        if (other && isOpenPair(t, room.id, other.id)) continue;
         if (other?.kind === "balcony") {
           out.push(
             <group key={`${room.id}${sd}${a}`} position={pos} rotation={[0, ry, 0]}>
@@ -659,10 +1022,7 @@ export function Openings({ t, segs, night }: { t: UnitType; segs: Seg[]; night: 
           );
           continue;
         }
-        if (other) {
-          const mine = PRIORITY[room.kind] ?? 1, theirs = PRIORITY[other.kind] ?? 1;
-          if (mine < theirs || (mine === theirs && room.id > other.id)) continue;
-        }
+        if (other && !leafSwingsInto(t, room, sd, a, b)) continue; // drawn from the other side, or an open arch
         const main = !other;
         if (main && t.commercial) {
           // glass double door to the common corridor
@@ -677,9 +1037,13 @@ export function Openings({ t, segs, night }: { t: UnitType; segs: Seg[]; night: 
           );
           continue;
         }
+        // P.Door hinges at its local -x end, which is the low end of the gap on z0/x1 and the high end on z1/x0;
+        // mirror it when the hinge belongs at the other end (next to the nearer corner)
+        const naturalHinge = sd === "z0" || sd === "x1" ? a : b;
+        const mirror = doorHinge(info, a, b) !== naturalHinge;
         out.push(
-          <group key={`${room.id}${sd}${a}`} position={pos} rotation={[0, ry, 0]}>
-            <P.Door w={w - 0.04} main={main} color={main ? "#2c221c" : "#3d3029"} open={main ? 1.2 : 1.45} />
+          <group key={`${room.id}${sd}${a}`} position={pos} rotation={[0, ry, 0]} scale={mirror ? [-1, 1, 1] : 1}>
+            <P.Door w={w - 0.04} main={main} color={main ? "#2c221c" : "#3d3029"} open={main ? 1.2 : 1.53} />
           </group>,
         );
       }
@@ -711,7 +1075,7 @@ export function RoomFurniture({ t, room, segs, night, ceiling }: { t: UnitType; 
       return <Living r={room} s={s} night={night} ceiling={ceiling} />;
     case "bedroom":
     case "master":
-      return <Bedroom r={room} s={s} night={night} ceiling={ceiling} master={room.kind === "master"} />;
+      return <Bedroom r={room} s={s} night={night} ceiling={ceiling} master={room.kind === "master"} leafHere={(sd, a, b) => leafSwingsInto(t, room, sd, a, b)} walkin={hasWalkin(t, room)} />;
     case "kitchen":
       return <Kitchen r={room} s={s} night={night} />;
     case "pantry":
@@ -734,6 +1098,12 @@ export function RoomFurniture({ t, room, segs, night, ceiling }: { t: UnitType; 
       return <Showroom r={room} s={s} night={night} ceiling={ceiling} />;
     case "storage":
       return <Storage r={room} s={s} />;
+    case "dining":
+      return <Dining r={room} s={s} night={night} ceiling={ceiling} />;
+    case "passage":
+      return <Passage r={room} night={night} ceiling={ceiling} />;
+    case "walkin":
+      return <WalkIn r={room} s={s} night={night} ceiling={ceiling} />;
   }
   return null;
 }

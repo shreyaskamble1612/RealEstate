@@ -2,8 +2,8 @@
  * Single source of truth for the project.
  * Everything in the 3D explorer, the 2D plans and the UI panels is generated from this file.
  * Campus layout & massing follow the official walkthrough video (HIGHSTREET DEVELOPERS PRESENTS).
- * NOTE: floor counts, unit sizes, room layouts and prices are PLACEHOLDERS — replace them with the
- * figures from the official floor-plan PDFs / brochure.
+ * Residential layouts, areas and floor counts for towers B–E come from the official floor-plan PDFs
+ * (amgoc.in/wp-content/uploads/2024/04/). Towers F & G and the commercial units are still estimates.
  */
 
 export type RoomKind =
@@ -20,7 +20,10 @@ export type RoomKind =
   | "conference"
   | "pantry"
   | "showroom"
-  | "storage";
+  | "storage"
+  | "dining"
+  | "passage"
+  | "walkin";
 
 export interface Room {
   id: string;
@@ -44,100 +47,251 @@ export interface UnitType {
   priceLakh: number;
   rooms: Room[];
   commercial?: boolean;
+  /**
+   * Traced from the official floor plans. When set, the walls follow the plan instead of the generic rules:
+   * room edges with no neighbour are outside walls (windows), doors appear only where listed,
+   * open-plan pairs have no wall between them, and voids (ducts, shafts) get solid walls.
+   */
+  plan?: {
+    /** [roomA, roomB, centre along the shared edge (optional, unit-local metres)] */
+    doors: [string, string, number?][];
+    /** pairs with no wall between them (open plan) */
+    open: [string, string][];
+    /** room whose corridor-side (z0) edge holds the front door, and where along it */
+    entry: { room: string; at?: number };
+    /** ducts / shafts / wardrobe recesses: solid walls, not walkable */
+    voids: { x: number; z: number; w: number; d: number }[];
+    /** source of the plan, shown in the UI */
+    source: string;
+  };
 }
 
 const r = (id: string, name: string, kind: RoomKind, x: number, z: number, w: number, d: number): Room => ({ id, name, kind, x, z, w, d });
 
+/* ------------------------------------------------------------------ plans traced from the official brochure PDFs */
+
+/** rectangle in brochure-image pixels: [left, top, right, bottom] */
+type Px = [number, number, number, number];
+
+/**
+ * Converts rooms traced (in pixels) off a brochure floor-plan image into unit-local metres.
+ * `pxPerFt` comes from the printed room dimensions. The front door must end up on the z=0 side:
+ * if the entrance is at the bottom of the image, `flip` turns the plan 180°.
+ */
+function traced(o: {
+  pxPerFt: number;
+  flip: boolean;
+  rooms: [string, string, RoomKind, Px][];
+  voids: Px[];
+  /** door centre is in pixels along the shared edge */
+  doors: [string, string, number?][];
+  open: [string, string][];
+  entry: { room: string; at?: number };
+  source: string;
+}) {
+  const s = 0.3048 / o.pxPerFt;
+  const all = [...o.rooms.map((q) => q[3]), ...o.voids];
+  const L = Math.min(...all.map((p) => p[0])), T = Math.min(...all.map((p) => p[1]));
+  const R = Math.max(...all.map((p) => p[2])), Bt = Math.max(...all.map((p) => p[3]));
+  const m = (v: number) => Math.round(v * s * 1000) / 1000;
+  const X = (px: number) => (o.flip ? m(R - px) : m(px - L));
+  const Z = (py: number) => (o.flip ? m(Bt - py) : m(py - T));
+  const rect = ([a, b, c, d]: Px) => {
+    const x0 = Math.min(X(a), X(c)), x1 = Math.max(X(a), X(c));
+    const z0 = Math.min(Z(b), Z(d)), z1 = Math.max(Z(b), Z(d));
+    return { x: x0, z: z0, w: x1 - x0, d: z1 - z0 };
+  };
+  const px = Object.fromEntries(o.rooms.map((q) => [q[0], q[3]]));
+  // a door position is a y pixel if the two rooms meet on a vertical edge, else an x pixel
+  const along = (a: string, b: string, v?: number) => {
+    if (v === undefined) return undefined;
+    const A = px[a], B = px[b];
+    const vertical = A[2] === B[0] || A[0] === B[2];
+    return vertical ? Z(v) : X(v);
+  };
+  return {
+    width: m(R - L),
+    depth: m(Bt - T),
+    rooms: o.rooms.map(([id, name, kind, p]) => ({ id, name, kind, ...rect(p) })),
+    plan: {
+      doors: o.doors.map(([a, b, v]) => [a, b, along(a, b, v)] as [string, string, number?]),
+      open: o.open,
+      entry: { room: o.entry.room, at: o.entry.at === undefined ? undefined : X(o.entry.at) },
+      voids: o.voids.map(rect),
+      source: o.source,
+    },
+  };
+}
+
+/** E Tower, 1 series: flats 301, 401, 701, 801, 1101, 1201, 1501 & 1601 */
+const PLAN_2BHK = traced({
+  source: "E Tower typical floor plan, 1 series (amgoc.in)",
+  pxPerFt: 44,
+  flip: true,
+  rooms: [
+    ["foy", "Entrance Lobby", "foyer", [1505, 1205, 1740, 1400]],
+    ["liv", "Living", "living", [1300, 580, 1740, 1205]],
+    ["din", "Dining", "dining", [940, 580, 1300, 1000]],
+    ["kit", "Kitchen", "kitchen", [940, 1000, 1300, 1400]],
+    ["ut", "Utility", "utility", [745, 1075, 940, 1400]],
+    ["bal", "Balcony", "balcony", [940, 335, 1340, 580]],
+    ["psg", "Passage", "passage", [497, 580, 940, 745]],
+    ["bed2", "Bedroom", "bedroom", [497, 140, 935, 580]],
+    ["mbr", "Master Bedroom", "master", [40, 215, 497, 745]],
+    ["tl1", "Master Toilet", "bath", [40, 745, 430, 955]],
+    ["ct", "Common Toilet", "bath", [430, 745, 735, 955]],
+  ],
+  voids: [
+    [735, 745, 940, 1075],
+    [1300, 1205, 1505, 1400],
+  ],
+  doors: [
+    ["mbr", "psg"],
+    ["bed2", "psg", 860],
+    ["ct", "psg", 680],
+    ["tl1", "mbr", 260],
+    ["ut", "kit", 1240],
+    ["din", "bal"],
+  ],
+  open: [
+    ["psg", "din"],
+    ["din", "liv"],
+    ["din", "kit"],
+    ["liv", "foy"],
+  ],
+  entry: { room: "foy", at: 1660 },
+});
+
+/** C Tower, 2 series: flats 102, 202, 502, 602, 902, 1002, 1302 & 1402 */
+const PLAN_3BHK = traced({
+  source: "C Tower typical floor plan, 2 series (amgoc.in)",
+  pxPerFt: 32.8,
+  flip: false,
+  rooms: [
+    ["foy", "Entrance Lobby", "foyer", [210, 85, 390, 265]],
+    ["liv", "Living", "living", [40, 265, 390, 785]],
+    ["din", "Dining", "dining", [390, 265, 690, 555]],
+    ["kit", "Kitchen", "kitchen", [390, 555, 690, 830]],
+    ["ut", "Utility", "utility", [390, 830, 690, 985]],
+    ["bal", "Balcony", "balcony", [40, 785, 390, 995]],
+    ["wash", "Wash Area", "passage", [690, 265, 815, 440]],
+    ["ct", "Common Toilet", "bath", [815, 265, 1040, 440]],
+    ["psg", "Passage", "passage", [690, 440, 1230, 555]],
+    ["bed2", "Bedroom 2", "bedroom", [690, 555, 1040, 905]],
+    ["bed3", "Bedroom 3", "bedroom", [1215, 90, 1610, 440]],
+    ["wd3", "Bedroom 3 Wardrobe", "walkin", [1120, 305, 1215, 440]],
+    ["tl3", "Bedroom 3 Toilet", "bath", [1040, 45, 1215, 305]],
+    ["mbr", "Master Bedroom", "master", [1230, 440, 1610, 905]],
+    ["dr", "Master Dressing", "walkin", [1040, 555, 1230, 685]],
+    ["tlm", "Master Toilet", "bath", [1040, 685, 1230, 905]],
+  ],
+  voids: [[1040, 305, 1120, 440]],
+  doors: [
+    ["ct", "psg", 860],
+    ["wd3", "psg", 1168],
+    ["bed2", "psg", 770],
+    ["mbr", "psg", 497],
+    ["tl3", "bed3", 240],
+    ["tlm", "mbr", 790],
+    ["ut", "kit", 545],
+    ["liv", "bal"],
+  ],
+  open: [
+    ["foy", "liv"],
+    ["liv", "din"],
+    ["din", "kit"],
+    ["din", "wash"],
+    ["din", "psg"],
+    ["wash", "psg"],
+    ["wd3", "bed3"],
+    ["dr", "mbr"],
+  ],
+  entry: { room: "foy", at: 300 },
+});
+
+/** B Tower, 4 series: flats 101, 201, 501, 601, 901, 1001, 1301 & 1401 */
+const PLAN_4BHK = traced({
+  source: "B Tower typical floor plan, 4 series (amgoc.in)",
+  pxPerFt: 30.3,
+  flip: true,
+  rooms: [
+    ["foy", "Entrance Lobby", "foyer", [915, 975, 1095, 1280]],
+    ["liv", "Living", "living", [915, 620, 1385, 975]],
+    ["din", "Dining", "dining", [620, 620, 915, 975]],
+    ["bal", "Living Balcony", "balcony", [1385, 630, 1570, 975]],
+    ["kit", "Kitchen", "kitchen", [590, 975, 915, 1270]],
+    ["ut", "Utility", "utility", [435, 975, 590, 1270]],
+    ["st", "Store", "storage", [760, 245, 915, 620]],
+    ["mbr", "Master Bedroom", "master", [915, 130, 1285, 455]],
+    ["wim", "Master Walk-in", "walkin", [915, 455, 1285, 620]],
+    ["tlm", "Master Toilet", "bath", [1285, 455, 1495, 620]],
+    ["mbal", "Master Balcony", "balcony", [1285, 130, 1495, 455]],
+    ["bed2", "Bedroom 2", "bedroom", [435, 310, 760, 620]],
+    ["bed3", "Bedroom 3", "bedroom", [95, 310, 435, 735]],
+    ["wi3", "Bedroom 3 Walk-in", "walkin", [435, 620, 620, 975]],
+    ["tl3", "Bedroom 3 Toilet", "bath", [265, 735, 435, 975]],
+    ["v4", "Bedroom 4 Lobby", "passage", [1095, 975, 1215, 1140]],
+    ["tl4", "Bedroom 4 Toilet", "bath", [1215, 975, 1475, 1140]],
+    ["bed4", "Bedroom 4", "bedroom", [1095, 1140, 1500, 1480]],
+  ],
+  voids: [
+    [760, 110, 915, 245],
+    [95, 735, 265, 975],
+    [1475, 975, 1575, 1140],
+  ],
+  doors: [
+    ["bed2", "din", 700],
+    ["st", "din", 840],
+    ["wim", "liv", 970],
+    ["wi3", "din", 685],
+    ["tl3", "wi3", 850],
+    ["tlm", "wim", 575],
+    ["mbal", "mbr"],
+    ["liv", "bal"],
+    ["kit", "din", 850],
+    ["ut", "kit", 1150],
+    ["v4", "liv", 1155],
+    ["tl4", "v4", 1060],
+  ],
+  open: [
+    ["foy", "liv"],
+    ["din", "liv"],
+    ["wim", "mbr"],
+    ["wi3", "bed3"],
+    ["v4", "bed4"],
+  ],
+  entry: { room: "foy", at: 1005 },
+});
+
 export const UNIT_TYPES: Record<string, UnitType> = {
+  // Residential types come from the official floor-plan PDFs: room sizes traced off the plans, areas from the
+  // RERA area statement (carpet = RERA carpet, super = total chargeable area), prices = "starting from" on highstreetcbd.in.
   "2bhk": {
     id: "2bhk",
     label: "2 BHK Residence",
     short: "2 BHK",
-    width: 10,
-    depth: 11,
-    carpetSqft: 760,
+    ...PLAN_2BHK,
+    carpetSqft: 700, // 65.05 m²
     superSqft: 1080,
-    priceLakh: 45,
-    rooms: [
-      r("kit", "Kitchen", "kitchen", 0, 0, 3.5, 3.5),
-      r("foy", "Foyer", "foyer", 3.5, 0, 2.5, 3.5),
-      r("b1", "Common Bath", "bath", 6, 0, 2, 3.5),
-      r("ut", "Utility", "utility", 8, 0, 2, 3.5),
-      r("liv", "Living & Dining", "living", 0, 3.5, 5.5, 6),
-      r("bed2", "Bedroom 2", "bedroom", 5.5, 3.5, 4.5, 3),
-      r("mbr", "Master Bedroom", "master", 5.5, 6.5, 4.5, 4.5),
-      r("bal", "Living Balcony", "balcony", 0, 9.5, 5.5, 1.5),
-    ],
+    priceLakh: 65,
   },
   "3bhk": {
     id: "3bhk",
     label: "3 BHK Residence",
     short: "3 BHK",
-    width: 12,
-    depth: 12,
-    carpetSqft: 1120,
-    superSqft: 1560,
-    priceLakh: 72,
-    rooms: [
-      r("kit", "Kitchen", "kitchen", 0, 0, 3.5, 3.5),
-      r("foy", "Foyer", "foyer", 3.5, 0, 2.5, 3.5),
-      r("b1", "Common Bath", "bath", 6, 0, 2, 3.5),
-      r("bed3", "Bedroom 3", "bedroom", 8, 0, 4, 3.5),
-      r("liv", "Living & Dining", "living", 0, 3.5, 6.5, 6.5),
-      r("bed2", "Bedroom 2", "bedroom", 6.5, 3.5, 3.5, 3),
-      r("b2", "Bath 2", "bath", 10, 3.5, 2, 3),
-      r("mbr", "Master Bedroom", "master", 6.5, 6.5, 5.5, 4),
-      r("bal", "Living Balcony", "balcony", 0, 10, 6.5, 2),
-      r("mbal", "Master Balcony", "balcony", 6.5, 10.5, 5.5, 1.5),
-    ],
+    ...PLAN_3BHK,
+    carpetSqft: 1048, // 97.34 m²
+    superSqft: 1617,
+    priceLakh: 115,
   },
   "4bhk": {
     id: "4bhk",
     label: "4 BHK Residence",
     short: "4 BHK",
-    width: 14,
-    depth: 13,
-    carpetSqft: 1580,
-    superSqft: 2150,
-    priceLakh: 115,
-    rooms: [
-      r("kit", "Kitchen", "kitchen", 0, 0, 4, 3.5),
-      r("foy", "Foyer", "foyer", 4, 0, 2.5, 3.5),
-      r("b1", "Common Bath", "bath", 6.5, 0, 2, 3.5),
-      r("bed4", "Bedroom 4", "bedroom", 8.5, 0, 3.5, 3.5),
-      r("b4", "Bath 4", "bath", 12, 0, 2, 3.5),
-      r("liv", "Living & Dining", "living", 0, 3.5, 7, 7.5),
-      r("bed3", "Bedroom 3", "bedroom", 7, 3.5, 4.5, 3.5),
-      r("b3", "Bath 3", "bath", 11.5, 3.5, 2.5, 3.5),
-      r("mbr", "Master Bedroom", "master", 7, 7, 4, 4.5),
-      r("bed2", "Bedroom 2", "bedroom", 11, 7, 3, 4.5),
-      r("bal", "Living Balcony", "balcony", 0, 11, 7, 2),
-      r("mbal", "Bedroom Balcony", "balcony", 7, 11.5, 7, 1.5),
-    ],
-  },
-  penthouse: {
-    id: "penthouse",
-    label: "4 BHK Sky Penthouse",
-    short: "Penthouse",
-    width: 14,
-    depth: 13,
-    carpetSqft: 2050,
-    superSqft: 2900,
-    priceLakh: 185,
-    rooms: [
-      r("kit", "Chef's Kitchen", "kitchen", 0, 0, 4, 3.5),
-      r("foy", "Grand Foyer", "foyer", 4, 0, 2.5, 3.5),
-      r("b1", "Powder Room", "bath", 6.5, 0, 2, 3.5),
-      r("bed4", "Bedroom 4", "bedroom", 8.5, 0, 3.5, 3.5),
-      r("b4", "Bath 4", "bath", 12, 0, 2, 3.5),
-      r("liv", "Double-height Living", "living", 0, 3.5, 7, 7.5),
-      r("bed3", "Bedroom 3", "bedroom", 7, 3.5, 4.5, 3.5),
-      r("b3", "Bath 3", "bath", 11.5, 3.5, 2.5, 3.5),
-      r("mbr", "Master Suite", "master", 7, 7, 4, 4.5),
-      r("bed2", "Bedroom 2", "bedroom", 11, 7, 3, 4.5),
-      r("bal", "Sky Deck", "balcony", 0, 11, 7, 2),
-      r("mbal", "Suite Balcony", "balcony", 7, 11.5, 7, 1.5),
-    ],
+    ...PLAN_4BHK,
+    carpetSqft: 1418, // 131.75 m²
+    superSqft: 2207,
+    priceLakh: 150,
   },
   shop: {
     id: "shop",
@@ -234,13 +388,13 @@ export const TOWERS: Tower[] = [
     id: "B",
     name: "Tower B",
     use: "Residential",
-    tagline: "3 BHK homes beside the entrance driveway",
+    tagline: "4 BHK homes with walk-in wardrobes beside the entrance driveway",
     x: -14,
     z: 14,
-    floors: 18,
+    floors: 14,
     floorHeight: 3.2,
     lobbyHeight: 4.5,
-    unitType: "3bhk",
+    unitType: "4bhk",
     cols: 2,
     facing: "Front lawn & main road",
     rearFacing: "Central courtyard",
@@ -250,15 +404,14 @@ export const TOWERS: Tower[] = [
     id: "C",
     name: "Tower C",
     use: "Residential",
-    tagline: "Signature 4 BHK homes & sky penthouses",
+    tagline: "3 BHK homes, every bedroom with its own toilet",
     x: -58,
     z: 20,
-    floors: 17,
+    floors: 14,
     floorHeight: 3.2,
     lobbyHeight: 4.5,
-    unitType: "4bhk",
+    unitType: "3bhk",
     cols: 2,
-    penthouseFrom: 17,
     facing: "Front lawn & main road",
     rearFacing: "Central courtyard",
     image: "/media/renders/inner-road.jpg",
@@ -365,7 +518,7 @@ export function floorList(t: Tower) {
 }
 
 export function unitTypeFor(t: Tower, floor: number): UnitType {
-  if (t.penthouseFrom && floor >= t.penthouseFrom) return UNIT_TYPES.penthouse;
+  if (t.penthouseFrom && floor >= t.penthouseFrom && UNIT_TYPES.penthouse) return UNIT_TYPES.penthouse;
   if (t.shopFloorsBelow !== undefined && floor < t.shopFloorsBelow) return UNIT_TYPES.shop;
   return UNIT_TYPES[t.unitType];
 }
@@ -449,7 +602,7 @@ export const PROJECT = {
     { label: "Land Area", value: "9 Acres" },
     { label: "Scheme", value: "Township" },
     { label: "Configuration", value: "2, 3, 4 BHK & Penthouses" },
-    { label: "Price", value: "₹ 45 L onwards" },
+    { label: "Price", value: "₹ 65 L onwards" },
     { label: "Status", value: "Ongoing" },
     { label: "Towers", value: "6 + Commercial" },
   ],

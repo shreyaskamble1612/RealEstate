@@ -16,6 +16,9 @@ const FILL: Record<string, string> = {
   pantry: "#e7e9eb",
   showroom: "#f4f1ea",
   storage: "#e5e3df",
+  dining: "#efe2cf",
+  passage: "#f1ece4",
+  walkin: "#ecdcc4",
 };
 
 const ft = (m: number) => {
@@ -48,7 +51,14 @@ export function FloorPlan2D({
           <line x1="0" y1="0" x2="0" y2="0.4" stroke="#9fb89a" strokeWidth="0.06" />
         </pattern>
       </defs>
-      <rect x={0} y={0} width={W} height={D} fill="none" stroke="#2b2b2b" strokeWidth={0.22} />
+      {!type.plan && <rect x={0} y={0} width={W} height={D} fill="none" stroke="#2b2b2b" strokeWidth={0.22} />}
+      {type.plan?.voids.map((v, i) => <rect key={`v${i}`} x={v.x} y={v.z} width={v.w} height={v.d} fill="#d4d0c8" stroke="#3a3a3a" strokeWidth={0.1} />)}
+      {type.plan?.entry && (() => {
+        const e = type.rooms.find((q) => q.id === type.plan!.entry.room);
+        if (!e) return null;
+        const x = type.plan!.entry.at ?? e.x + e.w / 2;
+        return <path d={`M${x - 0.35} ${e.z - 0.45} L${x + 0.35} ${e.z - 0.45} L${x} ${e.z - 0.05} Z`} fill="#c8962e" />;
+      })()}
       {type.rooms.map((r) => {
         const active = activeRoom === r.id;
         return (

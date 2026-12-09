@@ -1,9 +1,9 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import * as THREE from "three";
 import { Canvas, useThree, useFrame } from "@react-three/fiber";
 import { realBearingOfModelDir, toReal } from "./world/geo";
-import { CameraControls, Stars, Environment } from "@react-three/drei";
+import { CameraControls, Stars, Environment, useEnvironment } from "@react-three/drei";
 import { EffectComposer, N8AO, Bloom, ToneMapping, Vignette, SMAA, HueSaturation, BrightnessContrast } from "@react-three/postprocessing";
 import { ToneMappingMode } from "postprocessing";
 import { TOWERS, getUnit, towerHeight, floorBaseY, unitToWorld, plateSize } from "@/data/project";
@@ -158,6 +158,14 @@ function ShadowThrottle() {
   return null;
 }
 
+/** load all three skies up front so switching day / sunset / night never has to wait */
+function PreloadSkies() {
+  useEffect(() => {
+    for (const t of ["day", "sunset", "night"]) useEnvironment.preload({ files: `/assets/hdri/${t}.hdr` });
+  }, []);
+  return null;
+}
+
 export default function Scene() {
   const time = useExplorer((s) => s.time);
   const level = useExplorer((s) => s.level);
@@ -177,7 +185,11 @@ export default function Scene() {
       onPointerMissed={() => useExplorer.getState().setHoverTower(null)}
     >
       <ShadowThrottle />
-      {night ? (
+      <PreloadSkies />
+      {/* the sky loads in its own boundary: if it isn't ready yet, only the sky waits.
+          Without it the whole scene (camera + walkthrough) remounts and jumps back to the start. */}
+      <Suspense fallback={null}>
+        {night ? (
         <>
           <color attach="background" args={["#0a0f1d"]} />
           <Stars radius={1500} depth={200} count={4000} factor={8} fade />
@@ -190,7 +202,8 @@ export default function Scene() {
         </>
       )}
       {/* photographic sky HDRIs (Poly Haven, CC0) light every surface with real sky colour */}
-      <Environment key={time} files={`/assets/hdri/${time}.hdr`} environmentIntensity={indoor ? sun.env * 0.45 : sun.env} />
+        <Environment key={time} files={`/assets/hdri/${time}.hdr`} environmentIntensity={indoor ? sun.env * 0.45 : sun.env} />
+      </Suspense>
       {indoor && <ambientLight intensity={night ? 0.35 : 0.75} color="#fff0de" />}
       {indoor && <hemisphereLight args={["#fff6ea", "#e9dccb", night ? 0.25 : 0.55]} />}
       <ambientLight intensity={sun.ambient} />
@@ -220,7 +233,12 @@ export default function Scene() {
       {/* camera-like finishing. Full: AO + bloom; medium: bloom only; low: no post at all (renderer tone-maps) */}
       {quality >= 2 && (
         <EffectComposer key="hi" multisampling={0} enableNormalPass={false}>
-          <N8AO aoRadius={2.2} distanceFalloff={1.2} intensity={night ? 1.2 : 2.2} quality="performance" halfRes />
+          {/* indoors: a room-scale radius at full resolution. The town-scale half-res AO crawled and shimmered on the walls of narrow passages as you walked. */}
+          {indoor ? (
+            <N8AO aoRadius={0.6} distanceFalloff={0.6} intensity={night ? 1.0 : 1.6} quality="medium" />
+          ) : (
+            <N8AO aoRadius={2.2} distanceFalloff={1.2} intensity={night ? 1.2 : 2.2} quality="performance" halfRes />
+          )}
           <Bloom mipmapBlur intensity={night ? 0.9 : 0.25} luminanceThreshold={night ? 0.6 : 1.1} luminanceSmoothing={0.2} />
           <HueSaturation saturation={night ? 0 : 0.08} />
           <BrightnessContrast brightness={-0.02} contrast={0.1} />
