@@ -1,7 +1,7 @@
 "use client";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   TOWERS,
   floorLabel,
@@ -14,6 +14,7 @@ import {
   HOTSPOTS,
   type Status,
 } from "@/data/project";
+import { useShallow } from "zustand/react/shallow";
 import { useExplorer, type ViewMode } from "./store";
 import { FloorPlan2D } from "../FloorPlan2D";
 import { CompassHud, landmarksToward, fmtDist } from "./CompassHud";
@@ -51,7 +52,7 @@ const VIEWS: { id: ViewMode; label: string; hint: string }[] = [
 ];
 
 function Breadcrumb() {
-  const { level, towerId, floor, unitPos, goSite, goTower, goFloor } = useExplorer();
+  const { level, towerId, floor, unitPos, goSite, goTower, goFloor } = useExplorer(useShallow((s) => ({ level: s.level, towerId: s.towerId, floor: s.floor, unitPos: s.unitPos, goSite: s.goSite, goTower: s.goTower, goFloor: s.goFloor })));
   const t = TOWERS.find((x) => x.id === towerId);
   const crumbs: { label: string; on?: () => void }[] = [{ label: "Township", on: goSite }];
   if (t) crumbs.push({ label: t.name, on: () => goTower(t.id) });
@@ -77,7 +78,7 @@ function Breadcrumb() {
 }
 
 function SitePanel() {
-  const { goTower, hoverTower, setHoverTower } = useExplorer();
+  const { goTower, hoverTower, setHoverTower } = useExplorer(useShallow((s) => ({ goTower: s.goTower, hoverTower: s.hoverTower, setHoverTower: s.setHoverTower })));
   return (
     <>
       <button onClick={() => useExplorer.getState().setPhoto({ src: RENDERS.aerialDay, title: "Highstreet CBD – township aerial" })} className="block w-full mb-3 overflow-hidden rounded-xl">
@@ -126,7 +127,7 @@ function SitePanel() {
 }
 
 function TowerPanel() {
-  const { towerId, goFloor, hoverFloor, setHoverFloor } = useExplorer();
+  const { towerId, goFloor, hoverFloor, setHoverFloor } = useExplorer(useShallow((s) => ({ towerId: s.towerId, goFloor: s.goFloor, hoverFloor: s.hoverFloor, setHoverFloor: s.setHoverFloor })));
   const t = TOWERS.find((x) => x.id === towerId)!;
   const floors = [...floorList(t)].reverse();
   return (
@@ -167,7 +168,7 @@ function TowerPanel() {
 }
 
 function FloorPanel() {
-  const { towerId, floor, goUnit, hoverUnit, setHoverUnit } = useExplorer();
+  const { towerId, floor, goUnit, hoverUnit, setHoverUnit } = useExplorer(useShallow((s) => ({ towerId: s.towerId, floor: s.floor, goUnit: s.goUnit, hoverUnit: s.hoverUnit, setHoverUnit: s.setHoverUnit })));
   const t = TOWERS.find((x) => x.id === towerId)!;
   const units = unitsOnFloor(t, floor!);
   return (
@@ -203,7 +204,7 @@ function FloorPanel() {
 }
 
 function UnitPanel() {
-  const { towerId, floor, unitPos, view, roomId, setView, walkRoom, walkPos } = useExplorer();
+  const { towerId, floor, unitPos, view, roomId, setView, walkRoom, walkPos } = useExplorer(useShallow((s) => ({ towerId: s.towerId, floor: s.floor, unitPos: s.unitPos, view: s.view, roomId: s.roomId, setView: s.setView, walkRoom: s.walkRoom, walkPos: s.walkPos })));
   const t = TOWERS.find((x) => x.id === towerId)!;
   const u = getUnit(t, floor!, unitPos!);
   // real compass direction the home's balconies open to, and what lies that way
@@ -265,7 +266,9 @@ function UnitPanel() {
 }
 
 export default function Explorer() {
-  const s = useExplorer();
+  const [panelOpen, setPanelOpen] = useState(true);
+  // subscribe only to what this component shows (the compass updates the store many times a second)
+  const s = useExplorer(useShallow((st) => ({ back: st.back, goFloor: st.goFloor, goTower: st.goTower, goUnit: st.goUnit, level: st.level, photo: st.photo, preset: st.preset, setPhoto: st.setPhoto, setPreset: st.setPreset, setTime: st.setTime, time: st.time, view: st.view })));
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -328,13 +331,31 @@ export default function Explorer() {
         )}
       </header>
 
-      {/* side panel */}
-      <aside className="panel absolute z-20 left-3 right-3 bottom-3 md:right-auto md:left-5 md:top-20 md:bottom-auto md:w-[340px] max-h-[46vh] md:max-h-[calc(100vh-8rem)] overflow-y-auto">
-        {s.level === "site" && <SitePanel />}
-        {s.level === "tower" && <TowerPanel />}
-        {s.level === "floor" && <FloorPanel />}
-        {s.level === "unit" && <UnitPanel />}
-      </aside>
+      {/* side panel — can be minimised to a small pill so the 3D view is unobstructed */}
+      {panelOpen ? (
+        <aside className="panel absolute z-20 left-3 right-3 bottom-3 md:right-auto md:left-5 md:top-20 md:bottom-auto md:w-[340px] max-h-[46vh] md:max-h-[calc(100vh-8rem)] overflow-y-auto">
+          <button
+            onClick={() => setPanelOpen(false)}
+            title="Minimise panel"
+            aria-label="Minimise panel"
+            className="sticky top-0 float-right -mt-1 -mr-1 z-10 grid h-8 w-8 place-items-center rounded-full bg-black/50 text-white/80 backdrop-blur hover:bg-white/15 hover:text-white"
+          >
+            <span className="text-lg leading-none">–</span>
+          </button>
+          {s.level === "site" && <SitePanel />}
+          {s.level === "tower" && <TowerPanel />}
+          {s.level === "floor" && <FloorPanel />}
+          {s.level === "unit" && <UnitPanel />}
+        </aside>
+      ) : (
+        <button
+          onClick={() => setPanelOpen(true)}
+          aria-label="Show details panel"
+          className="absolute z-20 left-3 bottom-3 md:left-5 md:top-20 md:bottom-auto flex items-center gap-2 rounded-full bg-black/55 backdrop-blur border border-white/15 px-4 py-2 text-sm text-white/90 hover:bg-black/70"
+        >
+          <span className="text-[var(--gold)]">☰</span> Details
+        </button>
+      )}
 
       {/* camera presets (match the walkthrough shots) */}
       {s.level === "site" && (

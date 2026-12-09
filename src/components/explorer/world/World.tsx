@@ -775,7 +775,7 @@ export function World({ night, time }: { night: boolean; time: "day" | "sunset" 
       <Stadium />
       <Traffic />
       <Forest trees={w.nearTrees} shadow />
-      <Forest trees={w.trees} />
+      <Forest trees={w.trees} far />
       {time !== "night" && <Clouds />}
       <Labels />
     </group>

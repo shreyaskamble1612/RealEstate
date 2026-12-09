@@ -3,6 +3,7 @@
  * Furniture & fittings. Every piece is modelled at the origin with its FRONT facing +z and its back at -depth/2,
  * so it can be pushed against any wall with <At>.
  */
+import * as THREE from "three";
 import { rng } from "../world/noise";
 import { M, B, Cy, Sp, Tor, Plane, curtainGeo, frondGeo, type V3 } from "./kit";
 import { Real } from "./models";
@@ -432,22 +433,65 @@ export function Fridge() {
 
 /* ================================================================== bathroom */
 
+/* modern wall-hung WC: smooth lathe-turned bowl, slim seat & closed lid, concealed cistern panel */
+let wcGeo: { bowl: THREE.BufferGeometry; seat: THREE.BufferGeometry; lid: THREE.BufferGeometry } | null = null;
+function wcGeometry() {
+  if (wcGeo) return wcGeo;
+  // bowl profile (radius, height): rounded underside → full belly → rolled rim → inner basin
+  const prof = [
+    [0.001, 0.215], [0.06, 0.217], [0.11, 0.23], [0.15, 0.255], [0.176, 0.29], [0.188, 0.33], [0.189, 0.365],
+    [0.184, 0.392], [0.172, 0.402], [0.155, 0.4], [0.14, 0.385], [0.115, 0.35], [0.08, 0.315], [0.04, 0.295], [0.001, 0.29],
+  ].map(([x, y]) => new THREE.Vector2(x, y));
+  const bowl = new THREE.LatheGeometry(prof, 48);
+  bowl.scale(1, 1, 1.3);
+  const ellipse = (rx: number, rz: number) => {
+    const sh = new THREE.Shape();
+    sh.absellipse(0, 0, rx, rz, 0, Math.PI * 2, false, 0);
+    return sh;
+  };
+  const seatShape = ellipse(0.183, 0.243);
+  seatShape.holes.push(ellipse(0.112, 0.155) as unknown as THREE.Path);
+  const seat = new THREE.ExtrudeGeometry(seatShape, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.008, bevelSegments: 4, curveSegments: 48 });
+  seat.rotateX(-Math.PI / 2);
+  const lid = new THREE.ExtrudeGeometry(ellipse(0.18, 0.24), { depth: 0.016, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.01, bevelSegments: 5, curveSegments: 48 });
+  lid.rotateX(-Math.PI / 2);
+  wcGeo = { bowl, seat, lid };
+  return wcGeo;
+}
+
 export function WC() {
   const c = M.ceramic();
+  const g = wcGeometry();
+  const seatM = M.plain("#fbfaf7", 0.28);
+  const panel = M.wood("#3d3029");
+  const back = -0.31; // wall
+  const bowlZ = back + 0.17 + 0.189 * 1.3 - 0.02;
   return (
     <group>
-      <B p={[0, 1.0, -0.3]} s={[0.24, 0.16, 0.015]} r={0.01} m={M.chrome()} />
-      <B p={[0, 0.42, -0.24]} s={[0.4, 0.42, 0.14]} r={0.05} m={c} />
-      <group position={[0, 0.2, 0.02]} scale={[1, 1, 1.35]}>
-        <Cy p={[0, 0, 0]} rt={0.18} rb={0.13} h={0.4} m={c} seg={28} />
-      </group>
-      <group position={[0, 0.415, 0.03]} scale={[1, 1, 1.3]}>
-        <Tor p={[0, 0, 0]} R={0.15} t={0.025} m={c} rot={[Math.PI / 2, 0, 0]} />
-      </group>
-      <B p={[0, 0.66, -0.17]} s={[0.36, 0.46, 0.03]} r={0.1} m={c} rot={[-0.15, 0, 0]} />
-      {/* health faucet (very Indian) */}
-      <Cy p={[0.3, 0.55, -0.29]} rt={0.02} h={0.06} m={M.chrome()} rot={[Math.PI / 2, 0, 0]} />
-      <B p={[0.3, 0.5, -0.27]} s={[0.025, 0.12, 0.025]} r={0.01} m={M.chrome()} />
+      {/* concealed-cistern ledge, clad in walnut, with a stone shelf on top */}
+      <B p={[0, 0.55, back + 0.085]} s={[0.62, 1.1, 0.17]} r={0.008} m={panel} />
+      <B p={[0, 1.115, back + 0.095]} s={[0.66, 0.03, 0.19]} r={0.006} m={M.marble()} />
+      {/* dual-flush plate */}
+      <B p={[0, 0.9, back + 0.172]} s={[0.24, 0.155, 0.008]} r={0.004} m={M.chrome()} />
+      <B p={[-0.05, 0.9, back + 0.177]} s={[0.085, 0.11, 0.006]} r={0.004} m={M.plain("#e9e9ea", 0.2, 0.6)} />
+      <B p={[0.05, 0.9, back + 0.177]} s={[0.085, 0.11, 0.006]} r={0.004} m={M.plain("#e9e9ea", 0.2, 0.6)} />
+      {/* wall-hung bowl: rounded neck into the panel, then the turned bowl floating off the floor */}
+      <B p={[0, 0.315, back + 0.2]} s={[0.25, 0.17, 0.12]} r={0.06} m={c} />
+      <mesh geometry={g.bowl} material={c} position={[0, 0, bowlZ]} castShadow />
+      {/* slim soft-close seat and closed lid */}
+      <mesh geometry={g.seat} material={seatM} position={[0, 0.404, bowlZ + 0.012]} castShadow />
+      <mesh geometry={g.lid} material={seatM} position={[0, 0.428, bowlZ + 0.012]} castShadow />
+      {[-0.07, 0.07].map((x) => (
+        <Cy key={x} p={[x, 0.425, bowlZ - 0.235]} rt={0.012} h={0.04} m={M.chrome()} rot={[0, 0, Math.PI / 2]} seg={12} />
+      ))}
+      {/* health faucet on its wall bracket (very Indian), sleek chrome */}
+      <B p={[0.42, 0.62, back + 0.012]} s={[0.05, 0.05, 0.02]} r={0.008} m={M.chrome()} />
+      <Cy p={[0.42, 0.6, back + 0.045]} rt={0.011} h={0.12} m={M.chrome()} rot={[0.25, 0, 0]} seg={12} />
+      <Tor p={[0.42, 0.47, back + 0.03]} R={0.05} t={0.005} m={M.chrome()} arc={Math.PI * 1.3} rot={[0, Math.PI / 2, 0]} />
+      {/* toilet-roll holder */}
+      <B p={[-0.45, 0.68, back + 0.012]} s={[0.04, 0.04, 0.02]} r={0.006} m={M.chrome()} />
+      <Cy p={[-0.45, 0.66, back + 0.07]} rt={0.055} h={0.11} m={M.plain("#f7f6f2", 0.9)} rot={[0, 0, Math.PI / 2]} seg={20} />
+      <Cy p={[-0.45, 0.66, back + 0.07]} rt={0.006} h={0.13} m={M.chrome()} rot={[0, 0, Math.PI / 2]} seg={8} />
     </group>
   );
 }

@@ -4,9 +4,10 @@
  * Each model is measured on load, centred, dropped onto the floor and scaled to the slot the
  * procedural layout reserved for it, so it can replace a hand-built piece without moving anything.
  */
-import { Component, Suspense, useMemo, type ReactNode } from "react";
+import { Component, Suspense, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 import { useGLTF } from "@react-three/drei";
+import { useFrame } from "@react-three/fiber";
 
 export type ModelId =
   | "sofa_03"
@@ -111,8 +112,18 @@ export interface Placement {
   s?: number;
 }
 
-function ScanInstances({ id, height, items, shadows = true }: { id: ModelId; height: number; items: Placement[]; shadows?: boolean }) {
+function ScanInstances({ id, height, items, shadows = false, maxDist = 180 }: { id: ModelId; height: number; items: Placement[]; shadows?: boolean; maxDist?: number }) {
   const { scene } = useGLTF(modelUrl(id));
+  const group = useRef<THREE.Group>(null);
+  // scans are dense meshes: only draw them when the camera is close enough to see the detail
+  const bounds = useMemo(() => {
+    const b = new THREE.Box3();
+    for (const it of items) b.expandByPoint(new THREE.Vector3(it.x, it.y ?? 0, it.z));
+    return b;
+  }, [items]);
+  useFrame(({ camera }) => {
+    if (group.current) group.current.visible = bounds.distanceToPoint(camera.position) < maxDist;
+  });
   // bake every mesh of the scan into one normalised geometry per material (bottom at y=0, `height` tall)
   const parts = useMemo(() => {
     scene.updateMatrixWorld(true);
@@ -131,11 +142,11 @@ function ScanInstances({ id, height, items, shadows = true }: { id: ModelId; hei
     return out;
   }, [scene, height]);
   return (
-    <>
+    <group ref={group}>
       {parts.map((p, i) => (
         <InstancedPart key={i} geo={p.geo} mat={p.mat} items={items} shadows={shadows} />
       ))}
-    </>
+    </group>
   );
 }
 
@@ -156,7 +167,7 @@ function InstancedPart({ geo, mat, items, shadows }: { geo: THREE.BufferGeometry
 }
 
 /** many copies of one scanned model, drawn as GPU instances; renders `fallback` while loading */
-export function Scans(props: { id: ModelId; height: number; items: Placement[]; shadows?: boolean; fallback?: ReactNode }) {
+export function Scans(props: { id: ModelId; height: number; items: Placement[]; shadows?: boolean; maxDist?: number; fallback?: ReactNode }) {
   const { fallback = null, ...rest } = props;
   return (
     <ModelBoundary fallback={fallback}>

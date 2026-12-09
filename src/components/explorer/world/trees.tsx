@@ -57,7 +57,7 @@ function cardCrown(s: CrownSpec) {
   const parts: THREE.BufferGeometry[] = [];
   const centre = new THREE.Vector3(0, s.cy, 0);
   const tmp = new THREE.Vector3();
-  const cards = Math.round(s.cards * 1.5);
+  const cards = s.cards;
   for (let i = 0; i < cards; i++) {
     const lobe = L[Math.floor(r() * L.length)];
     // point on/near the clump shell
@@ -95,7 +95,7 @@ function cardCrown(s: CrownSpec) {
 /** dark inner volume per clump so you never see straight through a dense crown */
 function coreBlob(s: CrownSpec) {
   const parts = lobes(s).map((l) => {
-    const g = new THREE.IcosahedronGeometry(l.rad * 0.62, 1);
+    const g = new THREE.IcosahedronGeometry(l.rad * 0.62, 0);
     g.translate(l.c.x, l.c.y, l.c.z);
     return g;
   });
@@ -184,6 +184,26 @@ interface SpeciesGeo {
 }
 
 let SPECIES: Record<Species, SpeciesGeo> | null = null;
+let SPECIES_FAR: Record<Species, SpeciesGeo> | null = null;
+
+/** distant trees (hundreds of metres away): ~1/3 of the leaf cards, bigger cards, same silhouette */
+function speciesFar(): Record<Species, SpeciesGeo> {
+  if (SPECIES_FAR) return SPECIES_FAR;
+  const near = species();
+  const thin = (c: CrownSpec): CrownSpec => ({ ...c, cards: Math.round(c.cards / 3), size: c.size * 1.45 });
+  const rain: CrownSpec = { cy: 7.2, rx: 5.6, ry: 2.8, cards: 80, size: 3.4, seed: 11 };
+  const round: CrownSpec = { cy: 5.4, rx: 3.6, ry: 3.1, cards: 60, size: 2.7, seed: 23 };
+  const column: CrownSpec = { cy: 6.8, rx: 1.5, ry: 5.6, cards: 50, size: 1.9, taper: 0.7, seed: 37 };
+  const gul: CrownSpec = { cy: 6.4, rx: 5, ry: 2.4, cards: 70, size: 3.1, seed: 41 };
+  SPECIES_FAR = {
+    ...near,
+    rain: { ...near.rain, crown: cardCrown(thin(rain)) },
+    round: { ...near.round, crown: cardCrown(thin(round)) },
+    column: { ...near.column, crown: cardCrown(thin(column)) },
+    gulmohar: { ...near.gulmohar, crown: cardCrown(thin(gul)) },
+  };
+  return SPECIES_FAR;
+}
 
 function species(): Record<Species, SpeciesGeo> {
   if (SPECIES) return SPECIES;
@@ -263,16 +283,24 @@ function Part({ geo, material, items, colors, shadow }: { geo: THREE.BufferGeome
   return <instancedMesh ref={ref} args={[geo, material, items.length]} castShadow={shadow} receiveShadow />;
 }
 
-export function Forest({ trees, shadow = false }: { trees: TreeInst[]; shadow?: boolean }) {
+export function Forest({ trees, shadow = false, far = false }: { trees: TreeInst[]; shadow?: boolean; far?: boolean }) {
   const groups = useMemo(() => {
     const out = new Map<Species, TreeInst[]>();
     for (const t of trees) {
       if (!out.has(t.sp)) out.set(t.sp, []);
       out.get(t.sp)!.push(t);
     }
-    return [...out.entries()];
+    // per-tree tint computed once (a fresh array every render would re-upload every instance)
+    return [...out.entries()].map(([name, items]) => {
+      const colors = items.map((t) => {
+        const c = new THREE.Color(1, 1, 1);
+        c.offsetHSL(t.tint * 0.03, t.tint * 0.08, t.tint * 0.06);
+        return c;
+      });
+      return [name, items, colors] as const;
+    });
   }, [trees]);
-  const sp = species();
+  const sp = far ? speciesFar() : species();
   if (!barkMat) {
     const b = pbr("bark_brown_02", 1, 3);
     barkMat = new THREE.MeshStandardMaterial({ ...b, color: "#b8aa98", vertexColors: true, roughness: 1, normalScale: new THREE.Vector2(1.5, 1.5) });
@@ -280,24 +308,26 @@ export function Forest({ trees, shadow = false }: { trees: TreeInst[]; shadow?: 
 
   return (
     <>
-      {groups.map(([name, items]) => {
+      {groups.map(([name, items, colors]) => {
         const g = sp[name];
         if (name === "shrub") {
-          const procedural = (
+          // scanned shrubs (27k triangles each) only in the driveway planters, where the camera gets close;
+          // the lawn shrubs around the towers stay as light leaf-card bushes
+          const planted = items.filter((t) => (t.y ?? 0) > 0.5);
+          const lawn = items.filter((t) => (t.y ?? 0) <= 0.5);
+          const cards = (list: TreeInst[]) => (
             <group>
-              <Part geo={g.core} material={coreMat(g.coreColor)} items={items} shadow={false} />
-              <Part geo={g.crown} material={leafMat(g.leaf)} items={items} shadow={shadow} />
+              <Part geo={g.core} material={coreMat(g.coreColor)} items={list} shadow={false} />
+              <Part geo={g.crown} material={leafMat(g.leaf)} items={list} shadow={false} />
             </group>
           );
           return (
-            <Scans key={name} id="shrub_02" height={1.5} items={items.map((t) => ({ x: t.x, z: t.z, y: t.y, ry: t.ry, s: t.s }))} shadows={shadow} fallback={procedural} />
+            <group key={name}>
+              {cards(lawn)}
+              <Scans id="shrub_02" height={1.5} maxDist={140} items={planted.map((t) => ({ x: t.x, z: t.z, y: t.y, ry: t.ry, s: t.s }))} fallback={cards(planted)} />
+            </group>
           );
         }
-        const colors = items.map((t) => {
-          const c = new THREE.Color(1, 1, 1);
-          c.offsetHSL(t.tint * 0.03, t.tint * 0.08, t.tint * 0.06);
-          return c;
-        });
         const cm = coreMat(g.coreColor);
         return (
           <group key={name}>

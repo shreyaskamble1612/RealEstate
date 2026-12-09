@@ -3,10 +3,11 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { Canvas, useThree, useFrame } from "@react-three/fiber";
 import { realBearingOfModelDir, toReal } from "./world/geo";
-import { CameraControls, Stars, AdaptiveDpr, Environment, SoftShadows } from "@react-three/drei";
+import { CameraControls, Stars, Environment } from "@react-three/drei";
 import { EffectComposer, N8AO, Bloom, ToneMapping, Vignette, SMAA, HueSaturation, BrightnessContrast } from "@react-three/postprocessing";
 import { ToneMappingMode } from "postprocessing";
 import { TOWERS, getUnit, towerHeight, floorBaseY, unitToWorld, plateSize } from "@/data/project";
+import { useShallow } from "zustand/react/shallow";
 import { useExplorer } from "./store";
 import { Tower } from "./Tower";
 import { Site } from "./Site";
@@ -52,7 +53,7 @@ function HeadingTracker() {
 
 function CameraRig() {
   const ref = useRef<CameraControls>(null);
-  const { level, towerId, floor, unitPos, view, roomId, preset } = useExplorer();
+  const { level, towerId, floor, unitPos, view, roomId, preset } = useExplorer(useShallow((s) => ({ level: s.level, towerId: s.towerId, floor: s.floor, unitPos: s.unitPos, view: s.view, roomId: s.roomId, preset: s.preset })));
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
 
   // a wider lens when standing inside the home / on the balcony feels like being there
@@ -126,6 +127,37 @@ function CameraRig() {
   return <CameraControls ref={ref} makeDefault />;
 }
 
+/** without a post chain the renderer itself must tone-map (otherwise the HDR scene washes out) */
+function RendererToneMapping({ on }: { on: boolean }) {
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    gl.toneMapping = on ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    gl.toneMappingExposure = on ? 0.95 : 1;
+  }, [gl, on]);
+  return null;
+}
+
+/**
+ * The sun never moves while you orbit, so the shadow map doesn't need re-rendering every frame:
+ * refresh it about once a second (moving cars) and right after anything changes.
+ */
+function ShadowThrottle() {
+  const gl = useThree((s) => s.gl);
+  const { time, level, towerId, floor, unitPos } = useExplorer(useShallow((s) => ({ time: s.time, level: s.level, towerId: s.towerId, floor: s.floor, unitPos: s.unitPos })));
+  const frames = useRef(0);
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = false;
+    gl.shadowMap.needsUpdate = true;
+    frames.current = 0;
+  }, [gl, time, level, towerId, floor, unitPos]);
+  useFrame(() => {
+    frames.current++;
+    // a few quick refreshes while models stream in, then once a second
+    if (frames.current < 120 ? frames.current % 10 === 0 : frames.current % 60 === 0) gl.shadowMap.needsUpdate = true;
+  });
+  return null;
+}
+
 export default function Scene() {
   const time = useExplorer((s) => s.time);
   const level = useExplorer((s) => s.level);
@@ -133,6 +165,8 @@ export default function Scene() {
   const sun = SUN[time];
   // inside a home the blue sky dome would tint shaded walls; swap most of it for warm bounce light
   const indoor = level === "unit";
+  // full quality always (the slowdown was CPU-side, so dropping resolution/effects only blurred the image)
+  const quality = 2 as number;
 
   return (
     <Canvas
@@ -142,7 +176,7 @@ export default function Scene() {
       gl={{ antialias: false, logarithmicDepthBuffer: true, toneMapping: THREE.NoToneMapping, stencil: false }}
       onPointerMissed={() => useExplorer.getState().setHoverTower(null)}
     >
-      <AdaptiveDpr pixelated />
+      <ShadowThrottle />
       {night ? (
         <>
           <color attach="background" args={["#0a0f1d"]} />
@@ -166,7 +200,7 @@ export default function Scene() {
         intensity={sun.intensity}
         color={time === "sunset" ? "#ffad70" : night ? "#9fb4ff" : "#fff1dc"}
         castShadow
-        shadow-mapSize={[4096, 4096]}
+        shadow-mapSize={[2048, 2048]}
         shadow-normalBias={0.04}
         shadow-camera-left={-160}
         shadow-camera-right={160}
@@ -182,17 +216,28 @@ export default function Scene() {
       ))}
       <CameraRig />
       <HeadingTracker />
-      <SoftShadows size={18} samples={10} focus={0.6} />
       {/* camera-like finishing: ambient occlusion in corners/contacts, gentle highlight bloom, filmic tone curve */}
-      <EffectComposer multisampling={0} enableNormalPass={false}>
-        <N8AO aoRadius={2.2} distanceFalloff={1.2} intensity={night ? 1.2 : 2.2} quality="medium" halfRes />
-        <Bloom mipmapBlur intensity={night ? 0.9 : 0.25} luminanceThreshold={night ? 0.6 : 1.1} luminanceSmoothing={0.2} />
-        <HueSaturation saturation={night ? 0 : 0.08} />
-        <BrightnessContrast brightness={-0.02} contrast={0.1} />
-        <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
-        <Vignette offset={0.3} darkness={0.45} />
-        <SMAA />
-      </EffectComposer>
+      {/* camera-like finishing. Full: AO + bloom; medium: bloom only; low: no post at all (renderer tone-maps) */}
+      {quality >= 2 && (
+        <EffectComposer key="hi" multisampling={0} enableNormalPass={false}>
+          <N8AO aoRadius={2.2} distanceFalloff={1.2} intensity={night ? 1.2 : 2.2} quality="performance" halfRes />
+          <Bloom mipmapBlur intensity={night ? 0.9 : 0.25} luminanceThreshold={night ? 0.6 : 1.1} luminanceSmoothing={0.2} />
+          <HueSaturation saturation={night ? 0 : 0.08} />
+          <BrightnessContrast brightness={-0.02} contrast={0.1} />
+          <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+          <Vignette offset={0.3} darkness={0.45} />
+          <SMAA />
+        </EffectComposer>
+      )}
+      {quality === 1 && (
+        <EffectComposer key="mid" multisampling={0} enableNormalPass={false}>
+          <Bloom mipmapBlur intensity={night ? 0.9 : 0.25} luminanceThreshold={night ? 0.6 : 1.1} luminanceSmoothing={0.2} />
+          <BrightnessContrast brightness={-0.02} contrast={0.1} />
+          <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+          <SMAA />
+        </EffectComposer>
+      )}
+      <RendererToneMapping on={quality === 0} />
     </Canvas>
   );
 }

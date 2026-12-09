@@ -231,7 +231,7 @@ function LawnCafe() {
     <group>
       <mesh geometry={boxGeo} material={real("leafy_grass", 3, "#b4cc8e")} position={[40, 0.16, -32]} scale={[24, 0.06, 18]} receiveShadow />
       {/* scanned outdoor table-and-chair sets */}
-      <Scans id="outdoor_table_chair_set_01" height={0.9} items={tables.map((t) => ({ ...t, y: 0.19 }))} fallback={proceduralTables} />
+      <Scans id="outdoor_table_chair_set_01" height={0.9} maxDist={120} items={tables.map((t) => ({ ...t, y: 0.19 }))} fallback={proceduralTables} />
       <mesh geometry={boxGeo} material={mat("#3a3330")} position={[40, 2.5, -41.5]} scale={[14, 5, 3]} castShadow />
     </group>
   );
@@ -239,26 +239,29 @@ function LawnCafe() {
 
 /** classic scanned lamp posts along the entrance driveway and the internal campus loop */
 function CampusLamps({ night }: { night: boolean }) {
-  const items = useMemo(() => {
-    const out: Placement[] = [];
+  // split into stretches so each one is only drawn when the camera is near it
+  const stretches = useMemo(() => {
+    const drive: Placement[] = [], north: Placement[] = [], west: Placement[] = [], east: Placement[] = [], south: Placement[] = [];
     for (let z = 50; z < 96; z += 11) {
-      out.push({ x: GATE_X - 4.9, z, ry: Math.PI / 2 });
-      out.push({ x: GATE_X + 4.9, z: z + 5.5, ry: -Math.PI / 2 });
+      drive.push({ x: GATE_X - 4.9, z, ry: Math.PI / 2 });
+      drive.push({ x: GATE_X + 4.9, z: z + 5.5, ry: -Math.PI / 2 });
     }
-    for (let x = -120; x < 20; x += 16) out.push({ x, z: 45.2, ry: Math.PI });
-    for (let z = -96; z < 40; z += 16) {
-      out.push({ x: -123.2, z, ry: Math.PI / 2 });
-      out.push({ x: 27.8, z, ry: -Math.PI / 2 });
+    for (let x = -116; x < 20; x += 24) if (Math.abs(x - GATE_X) > 6) north.push({ x, z: 45.2, ry: Math.PI });
+    for (let z = -90; z < 40; z += 24) {
+      west.push({ x: -123.2, z, ry: Math.PI / 2 });
+      east.push({ x: 27.8, z, ry: -Math.PI / 2 });
     }
-    for (let x = -112; x < 20; x += 16) out.push({ x, z: -101.8, ry: 0 });
-    return out.filter((p) => !(Math.abs(p.x - GATE_X) < 6 && p.z > 40 && p.z < 48));
+    for (let x = -108; x < 20; x += 24) south.push({ x, z: -101.8, ry: 0 });
+    return [drive, north, west, east, south];
   }, []);
   return (
     <group>
-      <Scans id="street_lamp_01" height={3.9} items={items} />
-      {/* warm glow at the lamp heads after dark */}
+      {stretches.map((items, i) => (
+        <Scans key={i} id="street_lamp_01" height={3.9} items={items} maxDist={150} />
+      ))}
+      {/* warm glow at the lamp heads after dark (cheap spheres, always drawn) */}
       {night &&
-        items.map((p, i) => (
+        stretches.flat().map((p, i) => (
           <mesh key={i} geometry={sphGeo} material={mat("#ffd9a0", { emissive: "#ffcc80", ei: 3 })} position={[p.x, 3.55, p.z]} scale={[0.32, 0.32, 0.32]} />
         ))}
     </group>

@@ -112,13 +112,6 @@ function Living({ r, s, night, ceiling }: { r: Room; s: Record<Side, SideInfo>; 
         <P.Rug w={2.4} d={1.9} v={0} />
       </Free>,
     );
-    if (r.w >= 5) {
-      out.push(
-        <Free key="arm" x={wallX + dir * (dist - 1.55)} z={tvAt + (sofaLen / 2 + 0.55) * (tvAt > r.z + r.d / 2 ? -1 : 1)} ry={tvAt > r.z + r.d / 2 ? 0 : Math.PI}>
-          <P.Sofa len={0.95} color="#b9a588" />
-        </Free>,
-      );
-    }
     // art on the wall behind the sofa, if it is solid there
     const back = opposite[tvSide];
     const artAt = freeSpot(s[back], 1.3, { avoidGlass: true, prefer: tvAt });
