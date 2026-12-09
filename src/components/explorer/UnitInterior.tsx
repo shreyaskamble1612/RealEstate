@@ -19,14 +19,14 @@ interface Props {
   highlightRoom?: string | null;
 }
 
-const WALL = "#f3efe8";
+const WALL = "#ebe6de"; // warm greige emulsion, matte & smooth
 
 const FLOOR_FINISH: Partial<Record<RoomKind, Parameters<typeof tiled>[0]>> = {
   living: "vitrified",
   foyer: "vitrified",
   kitchen: "vitrified",
-  bedroom: "wood-floor",
-  master: "wood-floor",
+  bedroom: "vitrified",
+  master: "vitrified",
   bath: "bath-floor",
   utility: "bath-floor",
   balcony: "balcony",
@@ -51,7 +51,7 @@ export function UnitInterior({ unit, furnished = true, detail = true, ceiling = 
   const base = floorBaseY(unit.tower, unit.floor);
   // ground-floor units sit on a slab just above the site lawn
   const y = base < 0.2 ? base + 0.12 : base;
-  const wallMat = mat(WALL, { rough: 0.95 });
+  const wallMat = mat(WALL, { rough: 0.88 });
   const sillMat = mat("#e6e0d6", { rough: 0.9 });
   const frameMat = mat("#3a3a3e", { metal: 0.6, rough: 0.4 });
 
@@ -77,7 +77,7 @@ export function UnitInterior({ unit, furnished = true, detail = true, ceiling = 
             const len = alongX ? Math.abs(s.x2 - s.x1) : Math.abs(s.z2 - s.z1);
             const x = (s.x1 + s.x2) / 2 + s.nx * (WALL_T + 0.006);
             const z = (s.z1 + s.z2) / 2 + s.nz * (WALL_T + 0.006);
-            return <mesh key={`sk${i}`} geometry={boxGeo} material={mat("#cbc3b5", { rough: 0.6 })} position={[x, 0.08, z]} scale={alongX ? [len, 0.1, 0.012] : [0.012, 0.1, len]} />;
+            return <mesh key={`sk${i}`} geometry={boxGeo} material={mat("#f3f0ea", { rough: 0.35 })} position={[x, 0.08, z]} scale={alongX ? [len, 0.1, 0.012] : [0.012, 0.1, len]} />;
           })}
       {/* walls */}
       {segs.map((s, i) => {

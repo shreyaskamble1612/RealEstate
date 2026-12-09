@@ -3,7 +3,9 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { Canvas, useThree, useFrame } from "@react-three/fiber";
 import { realBearingOfModelDir, toReal } from "./world/geo";
-import { CameraControls, Sky, Stars, AdaptiveDpr, Environment } from "@react-three/drei";
+import { CameraControls, Stars, AdaptiveDpr, Environment, SoftShadows } from "@react-three/drei";
+import { EffectComposer, N8AO, Bloom, ToneMapping, Vignette, SMAA, HueSaturation, BrightnessContrast } from "@react-three/postprocessing";
+import { ToneMappingMode } from "postprocessing";
 import { TOWERS, getUnit, towerHeight, floorBaseY, unitToWorld, plateSize } from "@/data/project";
 import { useExplorer } from "./store";
 import { Tower } from "./Tower";
@@ -12,9 +14,9 @@ import { WalkController } from "./walk/WalkController";
 import { livingRoom, mainBalcony, roomCenter } from "./layout";
 
 const SUN = {
-  day: { pos: [180, 260, 140] as [number, number, number], intensity: 2.6, ambient: 0.12, hemi: 0.3, env: 0.55 },
-  sunset: { pos: [-400, 60, 120] as [number, number, number], intensity: 2.1, ambient: 0.14, hemi: 0.3, env: 0.6 },
-  night: { pos: [-100, 200, -200] as [number, number, number], intensity: 0.25, ambient: 0.16, hemi: 0.15, env: 0.08 },
+  day: { pos: [180, 230, 160] as [number, number, number], intensity: 3.2, ambient: 0.02, hemi: 0.12, env: 0.9 },
+  sunset: { pos: [-400, 70, 120] as [number, number, number], intensity: 2.6, ambient: 0.03, hemi: 0.12, env: 0.8 },
+  night: { pos: [-100, 200, -200] as [number, number, number], intensity: 0.18, ambient: 0.08, hemi: 0.1, env: 0.35 },
 };
 
 export const PRESETS: Record<string, { pos: [number, number, number]; target: [number, number, number] }> = {
@@ -126,15 +128,18 @@ function CameraRig() {
 
 export default function Scene() {
   const time = useExplorer((s) => s.time);
+  const level = useExplorer((s) => s.level);
   const night = time === "night";
   const sun = SUN[time];
+  // inside a home the blue sky dome would tint shaded walls; swap most of it for warm bounce light
+  const indoor = level === "unit";
 
   return (
     <Canvas
       shadows
       dpr={[1, 1.75]}
       camera={{ position: [420, 320, 520], fov: 45, near: 0.1, far: 200000 }}
-      gl={{ antialias: true, logarithmicDepthBuffer: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 0.85 }}
+      gl={{ antialias: false, logarithmicDepthBuffer: true, toneMapping: THREE.NoToneMapping, stencil: false }}
       onPointerMissed={() => useExplorer.getState().setHoverTower(null)}
     >
       <AdaptiveDpr pixelated />
@@ -146,19 +151,20 @@ export default function Scene() {
         </>
       ) : (
         <>
-          <Sky distance={150000} sunPosition={sun.pos} turbidity={time === "sunset" ? 8 : 5} rayleigh={time === "sunset" ? 3 : 1.4} mieCoefficient={0.006} mieDirectionalG={0.85} />
-          <fogExp2 attach="fog" args={[time === "sunset" ? "#e2b28f" : "#c9d5de", 0.000042]} />
+          <Environment key={`bg${time}`} files={`/assets/hdri/${time}.hdr`} background backgroundIntensity={time === "sunset" ? 0.9 : 1} environmentIntensity={0} />
+          <fogExp2 attach="fog" args={[time === "sunset" ? "#d9b49a" : "#c4d0da", 0.00005]} />
         </>
       )}
-      <Environment key={time} frames={1} resolution={128} environmentIntensity={sun.env}>
-        {night ? <color attach="background" args={["#1a2440"]} /> : <Sky distance={1000} sunPosition={sun.pos} turbidity={time === "sunset" ? 8 : 5} rayleigh={time === "sunset" ? 3 : 1.4} mieCoefficient={0.006} mieDirectionalG={0.85} />}
-      </Environment>
+      {/* photographic sky HDRIs (Poly Haven, CC0) light every surface with real sky colour */}
+      <Environment key={time} files={`/assets/hdri/${time}.hdr`} environmentIntensity={indoor ? sun.env * 0.45 : sun.env} />
+      {indoor && <ambientLight intensity={night ? 0.35 : 0.75} color="#fff0de" />}
+      {indoor && <hemisphereLight args={["#fff6ea", "#e9dccb", night ? 0.25 : 0.55]} />}
       <ambientLight intensity={sun.ambient} />
       <hemisphereLight args={[night ? "#2b3b66" : "#dfeaff", night ? "#1a1410" : "#8a7a5e", sun.hemi]} />
       <directionalLight
         position={sun.pos}
         intensity={sun.intensity}
-        color={time === "sunset" ? "#ffb27a" : night ? "#9fb4ff" : "#fff6e8"}
+        color={time === "sunset" ? "#ffad70" : night ? "#9fb4ff" : "#fff1dc"}
         castShadow
         shadow-mapSize={[4096, 4096]}
         shadow-normalBias={0.04}
@@ -176,6 +182,17 @@ export default function Scene() {
       ))}
       <CameraRig />
       <HeadingTracker />
+      <SoftShadows size={18} samples={10} focus={0.6} />
+      {/* camera-like finishing: ambient occlusion in corners/contacts, gentle highlight bloom, filmic tone curve */}
+      <EffectComposer multisampling={0} enableNormalPass={false}>
+        <N8AO aoRadius={2.2} distanceFalloff={1.2} intensity={night ? 1.2 : 2.2} quality="medium" halfRes />
+        <Bloom mipmapBlur intensity={night ? 0.9 : 0.25} luminanceThreshold={night ? 0.6 : 1.1} luminanceSmoothing={0.2} />
+        <HueSaturation saturation={night ? 0 : 0.08} />
+        <BrightnessContrast brightness={-0.02} contrast={0.1} />
+        <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+        <Vignette offset={0.3} darkness={0.45} />
+        <SMAA />
+      </EffectComposer>
     </Canvas>
   );
 }

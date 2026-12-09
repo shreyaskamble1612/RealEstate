@@ -448,8 +448,10 @@ export function world(): World {
   for (let z = 46; z < 96; z += 7) {
     add("palm", GATE_X - 6.5, z, 0.75 + r() * 0.15);
     add("palm", GATE_X + 6.5, z + 3.5, 0.75 + r() * 0.15);
-    add("shrub", GATE_X - 6.2, z, 1);
-    add("shrub", GATE_X + 6.2, z + 2, 1);
+    add("shrub", GATE_X - 6.2, z, 1.1, 1.0);
+    add("shrub", GATE_X + 6.2, z + 2, 1.1, 1.0);
+    add("shrub", GATE_X - 6.2, z + 3.5, 0.9, 1.0);
+    add("shrub", GATE_X + 6.2, z + 5.5, 0.9, 1.0);
   }
   for (const [x, z] of [[-46, -36], [-14, -36], [-46, -54], [-14, -54], [-42, -12], [-18, -12], [-60, -10], [-80, -10], [-60, -46], [-80, -46], [10, -18], [-2, -40]] as [number, number][])
     add("palm", x, z, 0.8 + r() * 0.2);

@@ -181,7 +181,7 @@ function Bedroom({ r, s, night, ceiling, master }: { r: Room; s: Record<Side, Si
     out.push(
       <Piece key="bed" r={r} side={side} along={at} depth={bl + 0.1}>
         <group position={[0, 0, 0.05]}>
-          <P.Bed w={bw} duvet={master ? "#8c6d5a" : "#5f7d8c"} />
+          <P.Bed w={bw} duvet={master ? "#8f8a84" : "#c9c2b8"} />
         </group>
       </Piece>,
     );
@@ -213,7 +213,7 @@ function Bedroom({ r, s, night, ceiling, master }: { r: Room; s: Record<Side, Si
       if (placed.some((p) => hits(p, rc))) continue;
       out.push(
         <Piece key="wd" r={r} side={sd} along={at} depth={0.6}>
-          <P.Wardrobe w={ww} color={master ? "#d9cbb5" : "#e7e1d6"} />
+          <P.Wardrobe w={ww} color={master ? "#3a2e27" : "#463830"} />
         </Piece>,
       );
       placed.push(rc);
@@ -686,7 +686,7 @@ export function Openings({ t, segs, night }: { t: UnitType; segs: Seg[]; night: 
         }
         out.push(
           <group key={`${room.id}${sd}${a}`} position={pos} rotation={[0, ry, 0]}>
-            <P.Door w={w - 0.04} main={main} color={main ? "#6e4a30" : "#a07650"} open={main ? 1.2 : 1.45} />
+            <P.Door w={w - 0.04} main={main} color={main ? "#2c221c" : "#3d3029"} open={main ? 1.2 : 1.45} />
           </group>,
         );
       }
@@ -697,7 +697,7 @@ export function Openings({ t, segs, night }: { t: UnitType; segs: Seg[]; night: 
           const p = place(room, sd, (lo + hi) / 2, 0);
           out.push(
             <group key={`cur${room.id}${sd}`} position={[p.x, 0, p.z]} rotation={[0, p.ry, 0]}>
-              <P.Curtains w={hi - lo} color={room.kind === "living" ? "#d9cbb5" : room.kind === "master" ? "#b9a588" : room.kind === "bedroom" ? "#c9d3d6" : "#8f969c"} />
+              <P.Curtains w={hi - lo} color={room.kind === "master" ? "#d6cec3" : "#e9e3d9"} />
             </group>,
           );
         }

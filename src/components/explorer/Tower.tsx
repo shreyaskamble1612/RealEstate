@@ -19,7 +19,7 @@ import {
   RENDERS,
 } from "@/data/project";
 import { useExplorer } from "./store";
-import { boxGeo, mat } from "./materials";
+import { boxGeo, mat, realTri } from "./materials";
 import { UnitInterior } from "./UnitInterior";
 import { WALL_H } from "./layout";
 import { residentialFacade, commercialGlass, storefront, textTexture } from "./textures";
@@ -42,13 +42,18 @@ function residentialMats(variant: number, state: ShellState, night: boolean) {
   const key = `${variant}|${state}|${night}`;
   let m = shellCache.get(key);
   if (!m) {
+    const surf = residentialFacade(variant, false, true);
     const face = new THREE.MeshStandardMaterial({
       map: residentialFacade(variant),
+      roughnessMap: surf,
+      metalnessMap: surf,
+      metalness: 1,
+      envMapIntensity: 1.25,
       emissiveMap: residentialFacade(variant, true),
       emissive: new THREE.Color(state === "hover" ? "#ffb84a" : "#ffd59a"),
       emissiveIntensity: state === "hover" ? 1.4 : night ? 1.1 : 0,
       color: state === "hover" ? "#ffd27a" : state === "dim" ? "#9a9590" : "#ffffff",
-      roughness: 0.75,
+      roughness: 1,
     });
     const cap = mat("#5b4535");
     m = [face, face, cap, cap, face, face];
@@ -223,6 +228,8 @@ function ResidentialCrown({ t, night }: { t: TowerT; night: boolean }) {
 /* ------------------------------------------------------------------ commercial */
 
 const COM_R = 9;
+/** dense planter foliage: dark natural green with a leafy bump from the grass scan */
+const FOLIAGE = realTri("leafy_grass", 0.8, "#7d9a62", { normalScale: 2.5 });
 const FIN_COLORS = ["#3f342d", "#5a4636", "#6b4e3a", "#7d5c42", "#94704f", "#a8835f", "#2f2b29", "#6e5e52", "#8a4f35"];
 
 function CommercialFins({ t, maxFloor }: { t: TowerT; maxFloor: number }) {
@@ -259,7 +266,7 @@ function CommercialFins({ t, maxFloor }: { t: TowerT; maxFloor: number }) {
     if (!im) return;
     visible.forEach((f, i) => {
       im.setMatrixAt(i, f.m);
-      im.setColorAt(i, f.c);
+      im.setColorAt(i, f.c.clone().multiplyScalar(1.9)); // scanned timber texture is mid-grey; lift the tint
     });
     im.count = visible.length;
     im.instanceMatrix.needsUpdate = true;
@@ -267,9 +274,7 @@ function CommercialFins({ t, maxFloor }: { t: TowerT; maxFloor: number }) {
   }, [visible]);
 
   return (
-    <instancedMesh ref={ref} args={[boxGeo, undefined, fins.length]} position={[t.x, 0, t.z]} castShadow>
-      <meshStandardMaterial roughness={0.6} metalness={0.25} />
-    </instancedMesh>
+    <instancedMesh ref={ref} args={[boxGeo, realTri("wood_floor", 2.2, "#ffffff", { rough: 0.85, normalScale: 0.6 }), fins.length]} position={[t.x, 0, t.z]} castShadow receiveShadow />
   );
 }
 
@@ -290,7 +295,7 @@ function FacadePlanters({ t, maxFloor }: { t: TowerT; maxFloor: number }) {
         .map((i, k) => (
           <group key={k} position={i.p} rotation={[0, i.ry, 0]}>
             <mesh geometry={boxGeo} material={mat("#3a3330")} scale={[2.2, 0.5, 0.7]} />
-            <mesh geometry={boxGeo} material={mat("#4f7f3f", { rough: 1 })} position={[0, 0.45, 0]} scale={[2.1, 0.5, 0.6]} />
+            <mesh geometry={boxGeo} material={FOLIAGE} position={[0, 0.45, 0]} scale={[2.1, 0.5, 0.6]} />
           </group>
         ))}
     </group>
@@ -331,7 +336,8 @@ function CommercialBuilding({ t, night, cut, showAbove, hoverFloor, towerLevel, 
   const canopyGeo = useMemo(() => extruded(w + 4, d + 4, COM_R + 2), [w, d]);
   const shopTex = useMemo(() => {
     const tx = storefront().clone();
-    tx.repeat.set(1 / 44, 1); // extrude UVs are in metres: 6 shops per 44 m
+    tx.repeat.set(1 / 44, -1); // extrude UVs are in metres (6 shops per 44 m); the side walls run v top-to-bottom, so flip
+    tx.offset.set(0, 1);
     tx.needsUpdate = true;
     return tx;
   }, []);
@@ -352,7 +358,7 @@ function CommercialBuilding({ t, night, cut, showAbove, hoverFloor, towerLevel, 
               map={shopTex}
               emissiveMap={shopTex}
               emissive={state(0) === "hover" ? "#ffb84a" : "#ffffff"}
-              emissiveIntensity={state(0) === "hover" ? 0.9 : night ? 0.75 : 0.22}
+              emissiveIntensity={state(0) === "hover" ? 0.9 : night ? 0.85 : 0.1}
               color={state(0) === "hover" ? "#ffd27a" : "#ffffff"}
               roughness={0.15}
               metalness={0.2}
@@ -365,7 +371,7 @@ function CommercialBuilding({ t, night, cut, showAbove, hoverFloor, towerLevel, 
           {/* canopy band with planters */}
           <mesh geometry={canopyGeo} material={mat("#6d6f73", { rough: 0.6 })} position={[0, gh - 0.4, 0]} scale={[1, 0.9, 1]} castShadow />
           {planterPts.map((p, i) => (
-            <mesh key={i} geometry={boxGeo} material={mat(i % 3 ? "#4f7f3f" : "#5f9149", { rough: 1 })} position={[p.x, gh + 0.85, p.z]} rotation={[0, Math.atan2(p.nx, p.nz), 0]} scale={[1.4, 0.7, 0.8]} />
+            <mesh key={i} geometry={boxGeo} material={FOLIAGE} position={[p.x, gh + 0.85, p.z]} rotation={[0, Math.atan2(p.nx, p.nz), 0]} scale={[1.4, 0.7, 0.8]} />
           ))}
           {/* corner signage */}
           <group position={[w / 2 - COM_R + Math.cos(Math.PI / 4) * (COM_R + 2.05), gh - 0.0, d / 2 - COM_R + Math.sin(Math.PI / 4) * (COM_R + 2.05)]} rotation={[0, Math.PI / 4, 0]}>

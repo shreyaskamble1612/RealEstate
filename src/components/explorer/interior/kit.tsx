@@ -2,8 +2,9 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { boxGeo } from "../materials";
-import { woodTex, fabricTex, marbleTex, graniteTex, tileTex, laminateTex, screenTex, artTex, rugTex, carpetTex } from "./textures";
+import { woodTex, fabricTex, marbleTex, tileTex, laminateTex, screenTex, artTex, rugTex, carpetTex } from "./textures";
 import { leafCard, frondCard } from "../world/maps";
+import { pbr, type PbrId } from "../pbr";
 
 export type V3 = [number, number, number];
 
@@ -24,7 +25,7 @@ export const M = {
   fabric: (c = "#8b8f94") => cached(`fab${c}`, () => std({ map: fabricTex(c), roughness: 0.95 })),
   lam: (c = "#e9e4da") => cached(`lam${c}`, () => std({ map: laminateTex(c), roughness: 0.45 })),
   marble: () => cached("marble", () => std({ map: marbleTex(), roughness: 0.18 })),
-  granite: () => cached("granite", () => std({ map: graniteTex(), roughness: 0.25, metalness: 0.1 })),
+  granite: () => cached("granite", () => std({ ...pbr("granite_tile", 1.5), color: "#8a8580", roughness: 0.6, metalness: 0.05 })),
   plain: (c: string, rough = 0.7, metal = 0) => cached(`pl${c}${rough}${metal}`, () => std({ color: c, roughness: rough, metalness: metal })),
   steel: () => cached("steel", () => std({ color: "#c4c8cc", roughness: 0.32, metalness: 0.9 })),
   chrome: () => cached("chrome", () => std({ color: "#eef0f2", roughness: 0.12, metalness: 1 })),
@@ -49,15 +50,24 @@ export const M = {
 export function tiled(kind: "wood-floor" | "vitrified" | "bath-floor" | "bath-wall" | "kitchen-wall" | "balcony" | "carpet" | "office-floor", w: number, h: number) {
   const key = `${kind}|${w.toFixed(2)}|${h.toFixed(2)}`;
   return cached(key, () => {
+    // photo-scanned floors (Poly Haven): real grain, grout depth and gloss variation
+    const scanned: Partial<Record<typeof kind, { id: PbrId; tile: number; color: string; rough: number; ns: number }>> = {
+      "wood-floor": { id: "wood_floor", tile: 2.2, color: "#f2e2cf", rough: 0.75, ns: 0.6 },
+    };
+    const sc = scanned[kind];
+    if (sc) {
+      const t = pbr(sc.id, Math.max(1, w / sc.tile), Math.max(1, h / sc.tile));
+      return std({ ...t, color: sc.color, roughness: sc.rough, normalScale: new THREE.Vector2(sc.ns, sc.ns) });
+    }
     const spec: Record<string, { tex: () => THREE.Texture; tile: number; rough: number }> = {
       "wood-floor": { tex: () => woodTex("#a77b52", true), tile: 1.6, rough: 0.45 },
-      vitrified: { tex: () => marbleTex("#ebe4d8", "rgba(150,135,115,0.3)", 2), tile: 1.6, rough: 0.12 },
-      "bath-floor": { tex: () => tileTex("#b9bcbc", 6), tile: 1.2, rough: 0.6 },
-      "bath-wall": { tex: () => tileTex("#e7e2d8", 4, "rgba(170,165,155,0.8)", true), tile: 1.2, rough: 0.2 },
+      vitrified: { tex: () => marbleTex("#efe9df", "rgba(165,148,126,0.22)", 2), tile: 2.4, rough: 0.07 },
+      "bath-floor": { tex: () => marbleTex("#b7b1aa", "rgba(80,76,72,0.28)", 2), tile: 1.8, rough: 0.2 },
+      "bath-wall": { tex: () => marbleTex("#d9d0c4", "rgba(150,135,118,0.25)", 1), tile: 1.2, rough: 0.12 },
       "kitchen-wall": { tex: () => tileTex("#d9cdb7", 8, "rgba(140,130,120,0.8)", true), tile: 0.8, rough: 0.2 },
-      balcony: { tex: () => tileTex("#a8674a", 4, "rgba(80,60,50,0.7)"), tile: 1.2, rough: 0.8 },
+      balcony: { tex: () => tileTex("#c7beb2", 3, "rgba(120,112,104,0.6)"), tile: 1.8, rough: 0.7 },
       carpet: { tex: () => carpetTex("#5d6670"), tile: 2, rough: 1 },
-      "office-floor": { tex: () => marbleTex("#d9d6d0", "rgba(120,120,120,0.25)", 2), tile: 1.2, rough: 0.2 },
+      "office-floor": { tex: () => marbleTex("#e2ded7", "rgba(120,118,112,0.2)", 2), tile: 2.4, rough: 0.1 },
     };
     const s = spec[kind];
     const t = s.tex().clone();

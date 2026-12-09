@@ -10,8 +10,10 @@
   },
   "dependencies": {
     "@react-three/drei": "^10.0.8",
-    "@react-three/fiber": "^9.1.2",
+    "@react-three/fiber": "^9.8.2",
+    "@react-three/postprocessing": "^3.2.2",
     "next": "15.5.29",
+    "postprocessing": "^6.39.6",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "three": "^0.176.0",

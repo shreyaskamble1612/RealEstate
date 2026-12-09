@@ -3,9 +3,10 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { boxGeo, cylGeo, mat } from "../materials";
+import { boxGeo, cylGeo, mat, real } from "../materials";
+import { pbr } from "../pbr";
 import { rng, fbm, smoothstep } from "./noise";
-import { asphalt, paving, groundDetail, waterNormals, cloudSprite } from "./maps";
+import { waterNormals, cloudSprite } from "./maps";
 import { Forest } from "./trees";
 import { Html } from "@react-three/drei";
 import { world, hillsReal, lakePoint, STADIUM, STEP, type Run } from "./layout";
@@ -16,7 +17,7 @@ import { useExplorer } from "../store";
 /* ------------------------------------------------------------------ material helpers */
 
 /** sample the material's map in world XZ instead of mesh UVs (seamless roads/paving) */
-function worldUV(m: THREE.MeshStandardMaterial, scale: number) {
+export function worldUV(m: THREE.MeshStandardMaterial, scale: number) {
   m.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec2 vWXZ;")
@@ -38,13 +39,13 @@ function worldUV(m: THREE.MeshStandardMaterial, scale: number) {
 }
 
 const roadMats = {
-  asphalt: worldUV(new THREE.MeshStandardMaterial({ map: asphalt(), roughness: 0.92, color: "#9a9a9a" }), 1 / 9),
-  paving: worldUV(new THREE.MeshStandardMaterial({ map: paving(), roughness: 0.9 }), 1 / 6),
+  asphalt: real("asphalt_02", 4, "#a4a4a4"),
+  paving: real("herringbone_pavement", 2.5, "#cfc8bd"),
   curb: new THREE.MeshStandardMaterial({ color: "#c9c4ba", roughness: 0.9 }),
   mark: new THREE.MeshStandardMaterial({ color: "#eeeeea", roughness: 0.7 }),
   yellow: new THREE.MeshStandardMaterial({ color: "#e1b83a", roughness: 0.7 }),
   median: new THREE.MeshStandardMaterial({ color: "#5f7d3a", roughness: 1 }),
-  lane: worldUV(new THREE.MeshStandardMaterial({ map: asphalt(), roughness: 0.95, color: "#a8a49c" }), 1 / 9),
+  lane: real("asphalt_02", 4, "#b0aca4"),
 };
 
 const cityMatCache = new Map<boolean, THREE.MeshStandardMaterial>();
@@ -75,7 +76,12 @@ function cityMaterial(night: boolean) {
         "#include <common>",
         `#include <common>
         ${decl}
-        float hsHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`,
+        float hsHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float hsNoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hsHash(i), hsHash(i + vec2(1.0, 0.0)), f.x), mix(hsHash(i + vec2(0.0, 1.0)), hsHash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }`,
       )
       .replace(
         "#include <color_fragment>",
@@ -83,6 +89,19 @@ function cityMaterial(night: boolean) {
         float hsWin = 0.0, hsLit = 0.0;
         vec3 hsn = normalize(vHsN);
         float id = vHsId;
+        // real paint albedo is far from white; then patchy repainting, damp stains and dust
+        diffuseColor.rgb *= 0.84;
+        {
+          vec2 wp = abs(hsn.x) > abs(hsn.z) ? vHsPos.zy : vHsPos.xy;
+          if (abs(hsn.y) > 0.5) wp = vHsPos.xz;
+          float blot = hsNoise(wp / 3.5 + id * 3.7) * 0.6 + hsNoise(wp / 0.9 + id) * 0.4;
+          diffuseColor.rgb *= 0.86 + 0.2 * blot;
+          // vertical rain streaks from the parapet down
+          float rain = hsNoise(vec2(wp.x * 1.7 + id * 5.0, vHsPos.y * 0.08)) * smoothstep(vHsTop - 6.0, vHsTop - 0.5, vHsPos.y);
+          diffuseColor.rgb *= 1.0 - 0.18 * rain * step(abs(hsn.y), 0.5);
+          // dark parapet coping
+          diffuseColor.rgb *= 1.0 - 0.35 * step(vHsTop - 0.35, vHsPos.y) * step(abs(hsn.y), 0.5);
+        }
         if (abs(hsn.y) < 0.5) {
           vec3 tng = normalize(vec3(-hsn.z, 0.0, hsn.x));
           float u = dot(vHsPos, tng);
@@ -215,7 +234,37 @@ function Terrain() {
     g.computeVertexNormals();
     return g;
   }, []);
-  const material = useMemo(() => worldUV(new THREE.MeshStandardMaterial({ map: groundDetail(), vertexColors: true, roughness: 1 }), 1 / 9), []);
+  const material = useMemo(() => {
+    const g = pbr("leafy_grass");
+    const m = new THREE.MeshStandardMaterial({ map: g.map, normalMap: g.normalMap, vertexColors: true, roughness: 1 });
+    m.onBeforeCompile = (s) => {
+      s.vertexShader = s.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vWXZ; varying float vCamD;")
+        .replace(
+          "#include <project_vertex>",
+          `#include <project_vertex>
+          vec4 wpT = modelMatrix * vec4(transformed, 1.0);
+          vWXZ = wpT.xz;
+          vCamD = length(wpT.xyz - cameraPosition);
+          #ifdef USE_NORMALMAP
+            vNormalMapUv = wpT.xz / 3.0;
+          #endif`,
+        );
+      s.fragmentShader = s.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vWXZ; varying float vCamD;")
+        .replace(
+          "#include <map_fragment>",
+          `// real grass scan as luminance detail (two scales to hide tiling), faded out with distance
+          vec3 g1 = texture2D(map, vWXZ / 3.0).rgb;
+          vec3 g2 = texture2D(map, vWXZ / 37.0 + 0.31).rgb;
+          float l = dot(g1, vec3(0.3, 0.59, 0.11)) * 0.6 + dot(g2, vec3(0.3, 0.59, 0.11)) * 0.4;
+          float fade = smoothstep(2500.0, 300.0, vCamD);
+          diffuseColor.rgb *= mix(vec3(1.0), vec3(l / 0.33), 0.85 * fade) * mix(1.0, 0.92, fade);`,
+        );
+    };
+    m.customProgramCacheKey = () => "terrainReal";
+    return m;
+  }, []);
   return <mesh geometry={geo} material={material} receiveShadow />;
 }
 

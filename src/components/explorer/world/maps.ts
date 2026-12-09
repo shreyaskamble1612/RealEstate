@@ -109,42 +109,49 @@ export function leafCard(variant: number) {
   const S = 256;
   const { c, g } = canvas(S, S);
   const r = rng(101 + variant * 13);
+  // real foliage: olive/sage greens with yellowed & bluish leaves mixed in, not saturated lime
   const greens =
     variant === 3
-      ? ["#d9412b", "#e8572a", "#c23222", "#f07a2e", "#5f7d32", "#d9412b", "#4d6b2b"] // gulmohar in bloom
+      ? ["#b8331f", "#cf4a25", "#a52a1c", "#d9662a", "#56692e", "#b8331f", "#46592a"] // gulmohar in bloom
       : variant === 2
-      ? ["#3f5a2a", "#4d6b31", "#5c7c3a", "#6e8f45", "#2f4720"] // dark, glossy (mango/ashoka)
-      : variant === 1
-        ? ["#58792f", "#6b8c38", "#7d9c44", "#4a6a2a", "#8ba84f"] // light (neem/rain tree)
-        : ["#4b6b2c", "#5f8034", "#71923e", "#3d5a25", "#82a048"];
+        ? ["#2f4220", "#3b5126", "#47602d", "#566d35", "#26361a", "#5d6b3a"] // dark glossy (mango/ashoka)
+        : variant === 1
+          ? ["#4c6229", "#5a7030", "#677c39", "#3f5423", "#76854a", "#8a8c55"] // light (neem/rain tree)
+          : ["#3f5524", "#4d652b", "#5b7233", "#33461e", "#6a7a40"];
   // twigs
-  g.strokeStyle = "rgba(70,55,40,0.9)";
-  g.lineWidth = 2;
-  for (let k = 0; k < 6; k++) {
+  g.strokeStyle = "rgba(60,48,36,0.9)";
+  for (let k = 0; k < 7; k++) {
+    g.lineWidth = 1 + r() * 2;
     g.beginPath();
-    g.moveTo(S / 2 + (r() - 0.5) * 30, S * 0.95);
-    g.quadraticCurveTo(r() * S, S * 0.5, r() * S, r() * S * 0.4);
+    g.moveTo(S / 2 + (r() - 0.5) * 30, S * 0.97);
+    g.quadraticCurveTo(r() * S, S * 0.55, r() * S, r() * S * 0.45);
     g.stroke();
   }
-  for (let k = 0; k < 520; k++) {
-    // leaves clustered in a rough disc
+  // several leaf clusters with sky gaps between them
+  const clusters = Array.from({ length: 6 }, () => ({ x: S * (0.2 + r() * 0.6), y: S * (0.18 + r() * 0.6), rad: S * (0.12 + r() * 0.13) }));
+  for (let k = 0; k < 1300; k++) {
+    const cl = clusters[Math.floor(r() * clusters.length)];
     const a = r() * Math.PI * 2;
-    const d = Math.sqrt(r()) * S * 0.46;
-    const x = S / 2 + Math.cos(a) * d;
-    const y = S / 2 + Math.sin(a) * d * 0.92;
-    const len = 9 + r() * 10;
+    const d = Math.sqrt(r()) * cl.rad;
+    const x = cl.x + Math.cos(a) * d;
+    const y = cl.y + Math.sin(a) * d * 0.9;
+    const len = 5 + r() * 7;
+    // leaves at the bottom of a cluster sit in shade
+    const shade = 0.72 + 0.28 * Math.min(1, Math.max(0, (cl.y - y) / cl.rad + 0.5));
     g.save();
     g.translate(x, y);
     g.rotate(r() * Math.PI * 2);
-    const base = greens[Math.floor(r() * greens.length)];
-    g.fillStyle = base;
+    g.globalAlpha = 1;
+    g.fillStyle = greens[Math.floor(r() * greens.length)];
     g.beginPath();
-    g.ellipse(0, 0, len, len * 0.38, 0, 0, Math.PI * 2);
+    g.ellipse(0, 0, len, len * 0.42, 0, 0, Math.PI * 2);
     g.fill();
-    // highlight on top half of leaf
-    g.fillStyle = "rgba(255,255,220,0.12)";
+    g.fillStyle = `rgba(0,0,0,${(1 - shade).toFixed(2)})`;
+    g.fill();
+    // midrib + sheen
+    g.fillStyle = "rgba(255,250,215,0.14)";
     g.beginPath();
-    g.ellipse(0, -len * 0.1, len * 0.8, len * 0.16, 0, 0, Math.PI * 2);
+    g.ellipse(0, -len * 0.08, len * 0.85, len * 0.12, 0, 0, Math.PI * 2);
     g.fill();
     g.restore();
   }

@@ -2,7 +2,10 @@
 import { useMemo } from "react";
 import { Html } from "@react-three/drei";
 import { TOWERS, HOTSPOTS, plateSize } from "@/data/project";
-import { boxGeo, cylGeo, mat } from "./materials";
+import * as THREE from "three";
+import { boxGeo, cylGeo, sphGeo, mat, real, realTri } from "./materials";
+import { waterNormals } from "./world/maps";
+import { Scans, type Placement } from "./interior/models";
 import { useExplorer } from "./store";
 import { textTexture } from "./textures";
 import { World } from "./world/World";
@@ -13,7 +16,7 @@ import { PLOT, GATE_X } from "./world/layout";
 
 function EntranceGate({ night }: { night: boolean }) {
   const steel = mat("#2a2b2e", { metal: 0.5, rough: 0.5 });
-  const green = mat("#5b8f3f", { rough: 1 });
+  const green = mat("#4d6b35", { rough: 1 });
   const wall = mat("#5a4636", { rough: 0.9 });
   const sign = useMemo(
     () =>
@@ -66,9 +69,9 @@ function EntranceGate({ night }: { night: boolean }) {
       </group>
       {/* boundary walls with grass top either side */}
       <mesh geometry={boxGeo} material={wall} position={[-12 - 30, 1.6, 0]} scale={[60, 3.2, 3]} castShadow />
-      <mesh geometry={boxGeo} material={mat("#7aa64e", { rough: 1 })} position={[-12 - 30, 3.3, 0]} scale={[60, 0.2, 3]} />
+      <mesh geometry={boxGeo} material={real("leafy_grass", 3, "#b4cc8e")} position={[-12 - 30, 3.3, 0]} scale={[60, 0.2, 3]} />
       <mesh geometry={boxGeo} material={wall} position={[-12 - 30 - 59, 1.6, 0]} scale={[58, 3.2, 3]} castShadow />
-      <mesh geometry={boxGeo} material={mat("#7aa64e", { rough: 1 })} position={[-12 - 30 - 59, 3.3, 0]} scale={[58, 0.2, 3]} />
+      <mesh geometry={boxGeo} material={real("leafy_grass", 3, "#b4cc8e")} position={[-12 - 30 - 59, 3.3, 0]} scale={[58, 0.2, 3]} />
       {/* planters at gate */}
       {[-11, 11].map((x) => (
         <mesh key={x} geometry={boxGeo} material={mat("#4a3a2f")} position={[x, 0.6, 4]} scale={[2.5, 1.2, 4]} />
@@ -84,14 +87,21 @@ function EntranceGate({ night }: { night: boolean }) {
 
 function Courtyard({ night }: { night: boolean }) {
   const white = mat("#f4f2ee");
-  const water = mat("#3f9cc8", { rough: 0.05, metal: 0.2, emissive: "#1a6a96", ei: night ? 1 : 0.15 });
+  const water = useMemo(() => {
+    const n = waterNormals().clone();
+    n.wrapS = n.wrapT = THREE.RepeatWrapping;
+    n.repeat.set(4, 2);
+    n.needsUpdate = true;
+    // clear pool water: sky reflections on a rippled surface over pale aqua tiles
+    return new THREE.MeshPhysicalMaterial({ color: "#2a8fae", roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, normalMap: n, normalScale: new THREE.Vector2(0.35, 0.35), envMapIntensity: 0.75, emissive: "#1a6a96", emissiveIntensity: night ? 0.9 : 0.05 });
+  }, [night]);
   return (
     <group>
       {/* podium paving */}
-      <mesh geometry={boxGeo} material={mat("#6e6c6a", { rough: 0.85 })} position={[-42, 0.12, -27]} scale={[88, 0.06, 48]} receiveShadow />
+      <mesh geometry={boxGeo} material={real("herringbone_pavement", 2.5, "#d8d2c8")} position={[-42, 0.12, -27]} scale={[88, 0.06, 48]} receiveShadow />
       {/* pool */}
       <group position={[-30, 0, -20]}>
-        <mesh geometry={boxGeo} material={mat("#7a5a40", { rough: 0.8 })} position={[0, 0.2, 0]} scale={[30, 0.2, 15]} receiveShadow />
+        <mesh geometry={boxGeo} material={real("wood_floor", 2, "#c8a888", { rough: 0.9 })} position={[0, 0.2, 0]} scale={[30, 0.2, 15]} receiveShadow />
         <mesh geometry={boxGeo} material={water} position={[0, 0.32, -1]} scale={[22, 0.06, 8]} />
         {/* waterfall wall */}
         <mesh geometry={boxGeo} material={mat("#2b2a2a")} position={[0, 1.6, -5.6]} scale={[12, 3, 0.8]} castShadow />
@@ -104,12 +114,12 @@ function Courtyard({ night }: { night: boolean }) {
           <mesh key={`p${x}`} geometry={boxGeo} material={mat("#3a3330")} position={[x, 1.6, 6.8]} scale={[0.25, 3.2, 0.25]} />
         ))}
         <mesh geometry={boxGeo} material={mat("#3a3330")} position={[0, 3.25, 6.8]} scale={[24.5, 0.2, 1.6]} />
-        <mesh geometry={boxGeo} material={mat("#5d8f45", { rough: 1 })} position={[0, 3.5, 6.8]} scale={[24, 0.4, 1.4]} />
+        <mesh geometry={boxGeo} material={realTri("leafy_grass", 0.8, "#7d9a62", { normalScale: 2.5 })} position={[0, 3.5, 6.8]} scale={[24, 0.4, 1.4]} />
       </group>
       {/* basketball */}
       <group position={[-30, 0, -45]}>
-        <mesh geometry={boxGeo} material={mat("#b5533a")} position={[0, 0.16, 0]} scale={[28, 0.06, 16]} receiveShadow />
-        <mesh geometry={boxGeo} material={mat("#3f8a7a", { rough: 0.7 })} position={[0, 0.2, 0]} scale={[26, 0.04, 14]} />
+        <mesh geometry={boxGeo} material={mat("#8e4a36", { rough: 0.75 })} position={[0, 0.16, 0]} scale={[28, 0.06, 16]} receiveShadow />
+        <mesh geometry={boxGeo} material={mat("#3d6a5e", { rough: 0.7 })} position={[0, 0.2, 0]} scale={[26, 0.04, 14]} />
         <mesh geometry={boxGeo} material={white} position={[0, 0.23, 0]} scale={[0.15, 0.02, 14]} />
         <mesh position={[0, 0.23, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry args={[1.7, 1.85, 32]} />
@@ -127,7 +137,7 @@ function Courtyard({ night }: { night: boolean }) {
       {/* football turf */}
       <group position={[-72, 0, -28]}>
         {Array.from({ length: 8 }).map((_, i) => (
-          <mesh key={i} geometry={boxGeo} material={mat(i % 2 ? "#4f9a3f" : "#5aa748", { rough: 1 })} position={[0, 0.17, -14 + i * 4 + 2]} scale={[20, 0.06, 4]} receiveShadow />
+          <mesh key={i} geometry={boxGeo} material={real("leafy_grass", 2.5, i % 2 ? "#94b86a" : "#a9c87e")} position={[0, 0.17, -14 + i * 4 + 2]} scale={[20, 0.06, 4]} receiveShadow />
         ))}
         {[-15.5, 15.5].map((z) => (
           <group key={z} position={[0, 0, z]}>
@@ -153,7 +163,7 @@ function Courtyard({ night }: { night: boolean }) {
         {Array.from({ length: 10 }).map((_, i) => (
           <mesh key={i} geometry={boxGeo} material={mat("#3a3330")} position={[-18 + i * 4, 1.8, 0]} scale={[0.25, 3.6, 3.2]} />
         ))}
-        <mesh geometry={boxGeo} material={mat("#5d8f45", { rough: 1 })} position={[0, 3.7, 0]} scale={[38, 0.35, 3.4]} />
+        <mesh geometry={boxGeo} material={realTri("leafy_grass", 0.8, "#7d9a62", { normalScale: 2.5 })} position={[0, 3.7, 0]} scale={[38, 0.35, 3.4]} />
       </group>
     </group>
   );
@@ -203,23 +213,54 @@ function Temple() {
 
 function LawnCafe() {
   const tables = useMemo(() => {
-    const out: [number, number][] = [];
-    for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) out.push([-7.5 + i * 5, -5 + j * 5]);
+    const out: Placement[] = [];
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) out.push({ x: 40 - 7.5 + i * 5, z: -32 - 5 + j * 5, ry: ((i + j) % 2) * 0.6 });
     return out;
   }, []);
-  return (
-    <group position={[40, 0, -32]}>
-      <mesh geometry={boxGeo} material={mat("#6da84a", { rough: 1 })} position={[0, 0.16, 0]} scale={[24, 0.06, 18]} receiveShadow />
-      {tables.map(([x, z], i) => (
-        <group key={i} position={[x, 0, z]}>
+  const proceduralTables = (
+    <group>
+      {tables.map((t, i) => (
+        <group key={i} position={[t.x, 0, t.z]}>
           <mesh geometry={cylGeo} material={mat("#2b2a29")} position={[0, 0.75, 0]} scale={[1.2, 0.06, 1.2]} />
           <mesh geometry={cylGeo} material={mat("#2b2a29")} position={[0, 0.38, 0]} scale={[0.1, 0.75, 0.1]} />
-          {[0, 1, 2, 3].map((k) => (
-            <mesh key={k} geometry={boxGeo} material={mat("#3a3836")} position={[Math.cos((k * Math.PI) / 2) * 1, 0.45, Math.sin((k * Math.PI) / 2) * 1]} scale={[0.5, 0.9, 0.5]} />
-          ))}
         </group>
       ))}
-      <mesh geometry={boxGeo} material={mat("#3a3330")} position={[0, 2.5, -9.5]} scale={[14, 5, 3]} castShadow />
+    </group>
+  );
+  return (
+    <group>
+      <mesh geometry={boxGeo} material={real("leafy_grass", 3, "#b4cc8e")} position={[40, 0.16, -32]} scale={[24, 0.06, 18]} receiveShadow />
+      {/* scanned outdoor table-and-chair sets */}
+      <Scans id="outdoor_table_chair_set_01" height={0.9} items={tables.map((t) => ({ ...t, y: 0.19 }))} fallback={proceduralTables} />
+      <mesh geometry={boxGeo} material={mat("#3a3330")} position={[40, 2.5, -41.5]} scale={[14, 5, 3]} castShadow />
+    </group>
+  );
+}
+
+/** classic scanned lamp posts along the entrance driveway and the internal campus loop */
+function CampusLamps({ night }: { night: boolean }) {
+  const items = useMemo(() => {
+    const out: Placement[] = [];
+    for (let z = 50; z < 96; z += 11) {
+      out.push({ x: GATE_X - 4.9, z, ry: Math.PI / 2 });
+      out.push({ x: GATE_X + 4.9, z: z + 5.5, ry: -Math.PI / 2 });
+    }
+    for (let x = -120; x < 20; x += 16) out.push({ x, z: 45.2, ry: Math.PI });
+    for (let z = -96; z < 40; z += 16) {
+      out.push({ x: -123.2, z, ry: Math.PI / 2 });
+      out.push({ x: 27.8, z, ry: -Math.PI / 2 });
+    }
+    for (let x = -112; x < 20; x += 16) out.push({ x, z: -101.8, ry: 0 });
+    return out.filter((p) => !(Math.abs(p.x - GATE_X) < 6 && p.z > 40 && p.z < 48));
+  }, []);
+  return (
+    <group>
+      <Scans id="street_lamp_01" height={3.9} items={items} />
+      {/* warm glow at the lamp heads after dark */}
+      {night &&
+        items.map((p, i) => (
+          <mesh key={i} geometry={sphGeo} material={mat("#ffd9a0", { emissive: "#ffcc80", ei: 3 })} position={[p.x, 3.55, p.z]} scale={[0.32, 0.32, 0.32]} />
+        ))}
     </group>
   );
 }
@@ -230,15 +271,15 @@ export function Site({ night, time }: { night: boolean; time: "day" | "sunset" |
   const level = useExplorer((s) => s.level);
   const preset = useExplorer((s) => s.preset);
   const setPhoto = useExplorer((s) => s.setPhoto);
-  const pave = mat("#55565a", { rough: 0.95 });
-  const lightPave = mat("#8f8b85", { rough: 0.95 });
+  const pave = real("herringbone_pavement", 2.5, "#8f8a84");
+  const lightPave = real("herringbone_pavement", 2.5, "#efe9e0");
 
   return (
     <group>
 
 
       {/* plot base: lush lawn */}
-      <mesh geometry={boxGeo} material={mat("#6f9c44", { rough: 1 })} position={[(PLOT.x0 + PLOT.x1) / 2, 0.05, (PLOT.z0 + PLOT.z1) / 2]} scale={[PLOT.x1 - PLOT.x0, 0.1, PLOT.z1 - PLOT.z0]} receiveShadow />
+      <mesh geometry={boxGeo} material={real("leafy_grass", 3, "#b4cc8e")} position={[(PLOT.x0 + PLOT.x1) / 2, 0.05, (PLOT.z0 + PLOT.z1) / 2]} scale={[PLOT.x1 - PLOT.x0, 0.1, PLOT.z1 - PLOT.z0]} receiveShadow />
       {/* commercial forecourt & parking to the road */}
       <mesh geometry={boxGeo} material={lightPave} position={[66, 0.1, 93]} scale={[96, 0.08, 18]} receiveShadow />
       {Array.from({ length: 22 }).map((_, i) => (
@@ -259,7 +300,7 @@ export function Site({ night, time }: { night: boolean; time: "day" | "sunset" |
       {/* tower plazas */}
       {TOWERS.filter((t) => t.use === "Residential").map((t) => {
         const { w, d } = plateSize(t);
-        return <mesh key={t.id} geometry={boxGeo} material={mat("#6e6c6a")} position={[t.x, 0.12, t.z]} scale={[w + 10, 0.06, d + 12]} receiveShadow />;
+        return <mesh key={t.id} geometry={boxGeo} material={real("herringbone_pavement", 2.5, "#d6cfc4")} position={[t.x, 0.12, t.z]} scale={[w + 10, 0.06, d + 12]} receiveShadow />;
       })}
       {/* compound wall (sides & back) */}
       {[
@@ -275,6 +316,7 @@ export function Site({ night, time }: { night: boolean; time: "day" | "sunset" |
       <Clubhouse night={night} />
       <Temple />
       <LawnCafe />
+      <CampusLamps night={night} />
       <World night={night} time={time} />
 
       {level === "site" &&

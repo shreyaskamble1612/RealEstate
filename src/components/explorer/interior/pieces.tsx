@@ -5,14 +5,15 @@
  */
 import { rng } from "../world/noise";
 import { M, B, Cy, Sp, Tor, Plane, curtainGeo, frondGeo, type V3 } from "./kit";
+import { Real } from "./models";
 
-const DARK_WOOD = "#4a3324";
-const OAK = "#a07650";
-const WALNUT = "#6b4a33";
+const DARK_WOOD = "#2f2520";
+const OAK = "#7d6a5a"; // smoked oak
+const WALNUT = "#4a3b31"; // dark smoked walnut, as in the reference interiors
 
 /* ================================================================== living */
 
-export function Sofa({ len = 2.2, color = "#8d9097", accent = "#b9774a" }: { len?: number; color?: string; accent?: string }) {
+function SofaProc({ len = 2.2, color = "#cdc4b6", accent = "#8c8279" }: { len?: number; color?: string; accent?: string }) {
   const D = 0.92;
   const fab = M.fabric(color);
   const n = len > 1.6 ? 3 : len > 1.1 ? 2 : 1;
@@ -45,7 +46,7 @@ export function Sofa({ len = 2.2, color = "#8d9097", accent = "#b9774a" }: { len
   );
 }
 
-export function CoffeeTable({ w = 1.1, d = 0.6 }: { w?: number; d?: number }) {
+function CoffeeTableProc({ w = 1.1, d = 0.6 }: { w?: number; d?: number }) {
   const legs = M.blackMetal();
   return (
     <group>
@@ -73,9 +74,9 @@ export function TVUnit({ w = 2.2, night }: { w?: number; night: boolean }) {
   return (
     <group>
       {/* fluted wooden wall panel */}
-      <B p={[0, 1.3, -0.215]} s={[w, 2.5, 0.03]} m={M.wood("#5d4330")} />
+      <B p={[0, 1.3, -0.215]} s={[w, 2.5, 0.03]} m={M.wood("#33281f")} />
       {Array.from({ length: Math.floor(w / 0.08) }).map((_, i) => (
-        <B key={i} p={[-w / 2 + 0.04 + i * 0.08, 1.3, -0.192]} s={[0.04, 2.5, 0.018]} m={M.wood("#6e5038")} />
+        <B key={i} p={[-w / 2 + 0.04 + i * 0.08, 1.3, -0.192]} s={[0.04, 2.5, 0.018]} m={M.wood("#3e3128")} />
       ))}
       {/* floating console */}
       <B p={[0, 0.32, -0.02]} s={[cw, 0.34, 0.4]} r={0.012} m={lam} />
@@ -112,7 +113,7 @@ export function WallArt({ w = 1.0, h = 0.7, v = 0 }: { w?: number; h?: number; v
 
 /* ================================================================== dining */
 
-export function DiningChair({ fabric = "#c9b79c" }: { fabric?: string }) {
+function DiningChairProc({ fabric = "#c9b79c" }: { fabric?: string }) {
   const w = M.wood(WALNUT);
   return (
     <group>
@@ -132,7 +133,7 @@ export function DiningSet({ seats = 6, night }: { seats?: 4 | 6; night: boolean 
   const side = seats === 6 ? [-0.55, 0, 0.55] : [-0.33, 0.33];
   return (
     <group>
-      <B p={[0, 0.75, 0]} s={[len, 0.045, 0.92]} r={0.012} m={M.wood("#7a553a")} />
+      <B p={[0, 0.75, 0]} s={[len, 0.045, 0.92]} r={0.012} m={M.wood("#4a3b31")} />
       <B p={[0, 0.69, 0]} s={[len - 0.14, 0.08, 0.8]} m={w} />
       {[-1, 1].map((sx) => [-1, 1].map((sz) => <B key={`${sx}${sz}`} p={[sx * (len / 2 - 0.1), 0.36, sz * 0.36]} s={[0.07, 0.72, 0.07]} m={w} />))}
       {side.map((x) => (
@@ -205,7 +206,7 @@ export function Bed({ w = 1.8, len = 2.05, duvet = "#8c6d5a" }: { w?: number; le
   );
 }
 
-export function Nightstand({ night }: { night: boolean }) {
+function NightstandProc({ night }: { night: boolean }) {
   return (
     <group>
       <B p={[0, 0.26, 0]} s={[0.46, 0.5, 0.4]} r={0.012} m={M.wood(WALNUT)} />
@@ -218,7 +219,7 @@ export function Nightstand({ night }: { night: boolean }) {
   );
 }
 
-export function Wardrobe({ w = 1.8, color = "#e3dbcf" }: { w?: number; color?: string }) {
+export function Wardrobe({ w = 1.8, color = "#3f322a" }: { w?: number; color?: string }) {
   const n = Math.max(2, Math.round(w / 0.55));
   const pw = w / n;
   const body = M.lam(color);
@@ -284,7 +285,7 @@ export function Dresser() {
   );
 }
 
-export function CeilingFan({ y = 2.9 }: { y?: number }) {
+function CeilingFanProc({ y = 2.9 }: { y?: number }) {
   const w = M.wood("#5a3f2c");
   return (
     <group position={[0, y, 0]}>
@@ -500,7 +501,7 @@ export function TowelRail({ color = "#4f8a8b" }: { color?: string }) {
 
 /* ================================================================== plants */
 
-export function PottedPlant({ kind = "bushy", size = 1, p = [0, 0, 0], pot = "ceramic", flowers }: { kind?: "bushy" | "snake" | "areca" | "flower" | "money"; size?: number; p?: V3; pot?: "ceramic" | "terracotta" | "black"; flowers?: string }) {
+function PottedPlantProc({ kind = "bushy", size = 1, p = [0, 0, 0], pot = "ceramic", flowers }: { kind?: "bushy" | "snake" | "areca" | "flower" | "money"; size?: number; p?: V3; pot?: "ceramic" | "terracotta" | "black"; flowers?: string }) {
   const s = size;
   const r = rng(Math.floor((p[0] * 31 + p[2] * 17 + s * 7) * 100) + 3);
   const potM = pot === "terracotta" ? M.terracotta() : pot === "black" ? M.plain("#2b2b2d", 0.5) : M.ceramic();
@@ -546,7 +547,7 @@ export function PottedPlant({ kind = "bushy", size = 1, p = [0, 0, 0], pot = "ce
 /* ================================================================== doors, curtains, foyer, utility, balcony */
 
 /** door frame + leaf swung open (hinge at local x=-w/2, opening into +z) */
-export function Door({ w = 0.9, h = 2.1, open = 1.4, color = "#8a6243", main = false }: { w?: number; h?: number; open?: number; color?: string; main?: boolean }) {
+export function Door({ w = 0.9, h = 2.1, open = 1.4, color = "#3d3029", main = false }: { w?: number; h?: number; open?: number; color?: string; main?: boolean }) {
   const frame = M.wood("#3f2c20");
   return (
     <group>
@@ -607,7 +608,7 @@ export function ShoeCabinet({ night }: { night: boolean }) {
       <B p={[0, 0.5, 0]} s={[1.0, 0.8, 0.35]} r={0.01} m={M.wood(OAK)} />
       {[-0.25, 0.25].map((x) => (
         <group key={x}>
-          <B p={[x, 0.5, 0.177]} s={[0.49, 0.78, 0.006]} m={M.wood("#8f6a48")} />
+          <B p={[x, 0.5, 0.177]} s={[0.49, 0.78, 0.006]} m={M.wood("#3e3129")} />
           <B p={[x + (x < 0 ? 0.2 : -0.2), 0.75, 0.185]} s={[0.012, 0.1, 0.012]} m={M.chrome()} />
         </group>
       ))}
@@ -646,7 +647,7 @@ export function UtilitySink() {
   );
 }
 
-export function LoungeChair({ cushion = "#d9cbb5" }: { cushion?: string }) {
+function LoungeChairProc({ cushion = "#d9cbb5" }: { cushion?: string }) {
   const w = M.wood("#8a6243");
   return (
     <group>
@@ -663,7 +664,7 @@ export function LoungeChair({ cushion = "#d9cbb5" }: { cushion?: string }) {
   );
 }
 
-export function SideTable({ tea = true }: { tea?: boolean }) {
+function SideTableProc({ tea = true }: { tea?: boolean }) {
   return (
     <group>
       <Cy p={[0, 0.5, 0]} rt={0.25} h={0.03} m={M.wood("#8a6243")} />
@@ -859,7 +860,7 @@ export function WallScreen({ w = 1.9, night }: { w?: number; night: boolean }) {
 export function ReceptionDesk({ w = 1.8, night }: { w?: number; night: boolean }) {
   return (
     <group>
-      <B p={[0, 0.55, 0.1]} s={[w, 1.1, 0.12]} r={0.02} m={M.wood("#6e5038")} />
+      <B p={[0, 0.55, 0.1]} s={[w, 1.1, 0.12]} r={0.02} m={M.wood("#3e3128")} />
       {Array.from({ length: Math.floor(w / 0.07) }).map((_, i) => (
         <B key={i} p={[-w / 2 + 0.035 + i * 0.07, 0.55, 0.17]} s={[0.035, 1.08, 0.02]} m={M.wood("#7d5c42")} />
       ))}
@@ -971,4 +972,60 @@ export function CafeTable({ chairs = 2 }: { chairs?: number }) {
       })}
     </group>
   );
+}
+
+/* ================================================================== photo-scanned replacements
+ * Same props & footprint as the hand-built pieces above (which stay as the loading fallback).
+ */
+
+export function Sofa(props: { len?: number; color?: string; accent?: string }) {
+  const len = props.len ?? 2.2;
+  return <Real id="sofa_03" w={len} h={0.85} d={0.95} stretch={len > 1.6} fallback={<SofaProc {...props} />} />;
+}
+
+export function CoffeeTable(props: { w?: number; d?: number }) {
+  return <Real id="modern_coffee_table_01" w={props.w ?? 1.1} h={0.45} d={props.d ?? 0.6} fallback={<CoffeeTableProc {...props} />} />;
+}
+
+export function DiningChair(props: { fabric?: string }) {
+  return <Real id="dining_chair_02" w={0.5} h={0.92} d={0.55} fallback={<DiningChairProc {...props} />} />;
+}
+
+export function Nightstand(props: { night: boolean }) {
+  return (
+    <group>
+      <Real id="painted_wooden_nightstand" w={0.48} h={0.55} d={0.42} fallback={<NightstandProc {...props} />} />
+      <Cy p={[-0.06, 0.66, -0.03]} rt={0.04} rb={0.065} h={0.2} m={M.ceramic()} />
+      <Cy p={[-0.06, 0.86, -0.03]} rt={0.1} rb={0.14} h={0.2} m={M.shade(props.night)} open />
+    </group>
+  );
+}
+
+export function CeilingFan({ y = 2.9 }: { y?: number }) {
+  return (
+    <group position={[0, y, 0]}>
+      <Real id="ceiling_fan" w={1.3} h={0.45} d={1.3} anchor="ceiling" shadows={false} fallback={<CeilingFanProc y={0} />} />
+    </group>
+  );
+}
+
+const PLANT_MODEL = { flower: "potted_plant_02", bushy: "potted_plant_02", money: "calathea_orbifolia_01", areca: "pachira_aquatica_01", snake: "potted_plant_04" } as const;
+
+export function PottedPlant(props: { kind?: "bushy" | "snake" | "areca" | "flower" | "money"; size?: number; p?: V3; pot?: "ceramic" | "terracotta" | "black"; flowers?: string }) {
+  const kind = props.kind ?? "bushy";
+  const s = props.size ?? 1;
+  const H = (kind === "areca" ? 1.35 : kind === "snake" ? 0.75 : 1.0) * s;
+  return (
+    <group position={props.p ?? [0, 0, 0]}>
+      <Real id={PLANT_MODEL[kind]} w={0.75 * s} h={H} d={0.75 * s} fallback={<PottedPlantProc {...props} p={[0, 0, 0]} />} />
+    </group>
+  );
+}
+
+export function LoungeChair(props: { cushion?: string }) {
+  return <Real id="mid_century_lounge_chair" w={0.75} h={0.85} d={0.8} fallback={<LoungeChairProc {...props} />} />;
+}
+
+export function SideTable(props: { tea?: boolean }) {
+  return <Real id="side_table_01" w={0.5} h={0.55} d={0.5} fallback={<SideTableProc {...props} />} />;
 }

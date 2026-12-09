@@ -4,6 +4,8 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { rng } from "./noise";
 import { leafCard, frondCard, bark } from "./maps";
+import { pbr } from "../pbr";
+import { Scans } from "../interior/models";
 
 /* ------------------------------------------------------------------ geometry builders */
 
@@ -28,52 +30,76 @@ interface CrownSpec {
   seed: number;
 }
 
-/** crown made of alpha-tested leaf cards with spherical normals → soft, fluffy silhouette */
+/** irregular clumps that make up a crown (real canopies are lumpy, never one clean ellipsoid) */
+function lobes(s: CrownSpec) {
+  const r = rng(s.seed * 7 + 3);
+  const n = s.taper ? 5 : 6 + Math.floor(r() * 3);
+  const out: { c: THREE.Vector3; rad: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + r() * 0.8;
+    const yN = s.taper ? (i / (n - 1)) * 1.6 - 0.8 : (r() - 0.35) * 0.9;
+    const taper = s.taper ? 1 - s.taper * (yN * 0.5 + 0.5) : 1;
+    const d = s.taper ? 0.25 : 0.35 + r() * 0.35;
+    out.push({
+      c: new THREE.Vector3(Math.cos(a) * d * s.rx * taper, s.cy + yN * s.ry * 0.7, Math.sin(a) * d * s.rx * taper),
+      rad: (0.45 + r() * 0.25) * Math.min(s.rx, s.ry * 1.3) * taper + 0.3,
+    });
+  }
+  // a top clump so the crown has a crest
+  out.push({ c: new THREE.Vector3((r() - 0.5) * s.rx * 0.3, s.cy + s.ry * 0.55, (r() - 0.5) * s.rx * 0.3), rad: Math.min(s.rx, s.ry) * 0.55 });
+  return out;
+}
+
+/** crown of alpha-tested leaf cards gathered around several clumps → broken, natural silhouette with sky gaps */
 function cardCrown(s: CrownSpec) {
   const r = rng(s.seed);
+  const L = lobes(s);
   const parts: THREE.BufferGeometry[] = [];
   const centre = new THREE.Vector3(0, s.cy, 0);
-  for (let i = 0; i < s.cards; i++) {
-    // point inside ellipsoid, biased to the shell
+  const tmp = new THREE.Vector3();
+  const cards = Math.round(s.cards * 1.5);
+  for (let i = 0; i < cards; i++) {
+    const lobe = L[Math.floor(r() * L.length)];
+    // point on/near the clump shell
     const u = r() * 2 - 1, a = r() * Math.PI * 2;
     const k = Math.sqrt(1 - u * u);
-    const d = 0.45 + Math.sqrt(r()) * 0.55;
-    const yN = u * d;
-    const taper = s.taper ? 1 - s.taper * (yN * 0.5 + 0.5) : 1;
-    const pos = new THREE.Vector3(Math.cos(a) * k * d * s.rx * taper, yN * s.ry, Math.sin(a) * k * d * s.rx * taper);
-    const sz = s.size * (0.7 + r() * 0.6);
+    const d = (0.55 + Math.sqrt(r()) * 0.5) * lobe.rad;
+    const pos = new THREE.Vector3(Math.cos(a) * k * d, u * d * 0.85, Math.sin(a) * k * d).add(lobe.c);
+    const sz = s.size * (0.55 + r() * 0.5);
     const g = new THREE.PlaneGeometry(sz, sz);
     g.rotateZ(r() * Math.PI * 2);
     g.rotateX((r() - 0.5) * Math.PI);
     g.rotateY(r() * Math.PI * 2);
-    g.translate(pos.x, pos.y + s.cy, pos.z);
-    // spherical normals relative to crown centre
+    g.translate(pos.x, pos.y, pos.z);
+    // normals: mostly from the clump centre, a little from the crown centre (soft but lumpy shading)
     const p = g.getAttribute("position");
     const n = g.getAttribute("normal");
-    const tmp = new THREE.Vector3();
     for (let j = 0; j < p.count; j++) {
-      tmp.set(p.getX(j), p.getY(j), p.getZ(j)).sub(centre);
-      tmp.x /= s.rx;
-      tmp.y /= s.ry;
-      tmp.z /= s.rx;
-      tmp.normalize();
-      n.setXYZ(j, tmp.x, tmp.y, tmp.z);
+      tmp.set(p.getX(j), p.getY(j), p.getZ(j));
+      const nl = tmp.clone().sub(lobe.c).normalize();
+      const nc = tmp.sub(centre).normalize();
+      nl.multiplyScalar(0.7).add(nc.multiplyScalar(0.3)).normalize();
+      n.setXYZ(j, nl.x, nl.y, nl.z);
     }
+    // self-shadowing: darker underneath and deep inside, lighter on the sunny outer top
     paint(g, (x, y, z) => {
-      const ny = (y - s.cy) / s.ry; // -1..1
-      const nr = Math.hypot(x, z) / s.rx;
-      return Math.min(1, 0.42 + 0.38 * (ny * 0.5 + 0.5) + 0.3 * nr);
+      const ny = (y - s.cy) / s.ry;
+      const out = Math.min(1, Math.hypot(x, z) / s.rx);
+      return Math.min(1, 0.32 + 0.38 * (ny * 0.5 + 0.5) + 0.35 * out);
     });
     parts.push(g);
   }
   return mergeGeometries(parts)!;
 }
 
+/** dark inner volume per clump so you never see straight through a dense crown */
 function coreBlob(s: CrownSpec) {
-  const g = new THREE.IcosahedronGeometry(1, 1);
-  g.scale(s.rx * 0.72 * (s.taper ? 1 - s.taper * 0.4 : 1), s.ry * 0.72, s.rx * 0.72 * (s.taper ? 1 - s.taper * 0.4 : 1));
-  g.translate(0, s.cy, 0);
-  return paint(g, (_x, y) => 0.45 + 0.35 * ((y - s.cy) / s.ry + 1) * 0.5);
+  const parts = lobes(s).map((l) => {
+    const g = new THREE.IcosahedronGeometry(l.rad * 0.62, 1);
+    g.translate(l.c.x, l.c.y, l.c.z);
+    return g;
+  });
+  return paint(mergeGeometries(parts)!, (_x, y) => 0.32 + 0.25 * Math.min(1, Math.max(0, (y - s.cy) / s.ry + 0.5)));
 }
 
 function trunk(h: number, rad: number, branches: number, spread: number, seed: number) {
@@ -168,10 +194,10 @@ function species(): Record<Species, SpeciesGeo> {
   const shrub: CrownSpec = { cy: 0.7, rx: 1.1, ry: 0.75, cards: 16, size: 1.1, seed: 53 };
   const palm = palmGeos(61);
   SPECIES = {
-    rain: { trunk: trunk(5.2, 0.32, 4, 3.6, 1), crown: cardCrown(rain), core: coreBlob(rain), leaf: leafCard(1), coreColor: "#3d5a26", trunkColor: "#ffffff" },
-    round: { trunk: trunk(3.2, 0.26, 3, 2.2, 2), crown: cardCrown(round), core: coreBlob(round), leaf: leafCard(2), coreColor: "#2f4a22", trunkColor: "#ffffff" },
-    column: { trunk: trunk(2, 0.16, 0, 0, 3), crown: cardCrown(column), core: coreBlob(column), leaf: leafCard(2), coreColor: "#2b4420", trunkColor: "#ffffff" },
-    gulmohar: { trunk: trunk(4.4, 0.28, 4, 3.2, 4), crown: cardCrown(gul), core: coreBlob(gul), leaf: leafCard(3), coreColor: "#4a5a28", trunkColor: "#ffffff" },
+    rain: { trunk: trunk(5.2, 0.32, 4, 3.6, 1), crown: cardCrown(rain), core: coreBlob(rain), leaf: leafCard(1), coreColor: "#2c3f1c", trunkColor: "#ffffff" },
+    round: { trunk: trunk(3.2, 0.26, 3, 2.2, 2), crown: cardCrown(round), core: coreBlob(round), leaf: leafCard(2), coreColor: "#243619", trunkColor: "#ffffff" },
+    column: { trunk: trunk(2, 0.16, 0, 0, 3), crown: cardCrown(column), core: coreBlob(column), leaf: leafCard(2), coreColor: "#223318", trunkColor: "#ffffff" },
+    gulmohar: { trunk: trunk(4.4, 0.28, 4, 3.2, 4), crown: cardCrown(gul), core: coreBlob(gul), leaf: leafCard(3), coreColor: "#33401c", trunkColor: "#ffffff" },
     palm: { trunk: palm.trunk, crown: palm.crown, core: palm.core, leaf: frondCard(), coreColor: "#5b6a2a", trunkColor: "#d8cbb4" },
     shrub: { trunk: null, crown: cardCrown(shrub), core: coreBlob(shrub), leaf: leafCard(0), coreColor: "#3e5d27", trunkColor: "#ffffff" },
   };
@@ -203,6 +229,14 @@ let barkMat: THREE.Material | null = null;
 let palmMat: THREE.Material | null = null;
 const palmTrunkMat = () => (palmMat ??= new THREE.MeshStandardMaterial({ color: "#d8cbb4", map: bark(), vertexColors: true, roughness: 0.95 }));
 const coreMats = new Map<string, THREE.Material>();
+function coreMat(color: string) {
+  let cm = coreMats.get(color);
+  if (!cm) {
+    cm = new THREE.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.95 });
+    coreMats.set(color, cm);
+  }
+  return cm;
+}
 
 function Part({ geo, material, items, colors, shadow }: { geo: THREE.BufferGeometry; material: THREE.Material; items: TreeInst[]; colors?: THREE.Color[]; shadow: boolean }) {
   const ref = useRef<THREE.InstancedMesh>(null);
@@ -239,22 +273,32 @@ export function Forest({ trees, shadow = false }: { trees: TreeInst[]; shadow?: 
     return [...out.entries()];
   }, [trees]);
   const sp = species();
-  if (!barkMat) barkMat = new THREE.MeshStandardMaterial({ map: bark(), vertexColors: true, roughness: 0.95 });
+  if (!barkMat) {
+    const b = pbr("bark_brown_02", 1, 3);
+    barkMat = new THREE.MeshStandardMaterial({ ...b, color: "#b8aa98", vertexColors: true, roughness: 1, normalScale: new THREE.Vector2(1.5, 1.5) });
+  }
 
   return (
     <>
       {groups.map(([name, items]) => {
         const g = sp[name];
+        if (name === "shrub") {
+          const procedural = (
+            <group>
+              <Part geo={g.core} material={coreMat(g.coreColor)} items={items} shadow={false} />
+              <Part geo={g.crown} material={leafMat(g.leaf)} items={items} shadow={shadow} />
+            </group>
+          );
+          return (
+            <Scans key={name} id="shrub_02" height={1.5} items={items.map((t) => ({ x: t.x, z: t.z, y: t.y, ry: t.ry, s: t.s }))} shadows={shadow} fallback={procedural} />
+          );
+        }
         const colors = items.map((t) => {
           const c = new THREE.Color(1, 1, 1);
           c.offsetHSL(t.tint * 0.03, t.tint * 0.08, t.tint * 0.06);
           return c;
         });
-        let cm = coreMats.get(g.coreColor);
-        if (!cm) {
-          cm = new THREE.MeshStandardMaterial({ color: g.coreColor, vertexColors: true, roughness: 0.95 });
-          coreMats.set(g.coreColor, cm);
-        }
+        const cm = coreMat(g.coreColor);
         return (
           <group key={name}>
             {g.trunk && <Part geo={g.trunk} material={name === "palm" ? palmTrunkMat() : barkMat!} items={items} shadow={shadow} />}
