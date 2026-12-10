@@ -10,7 +10,7 @@ export function mat(color: string, opts: { rough?: number; metal?: number; emiss
       color,
       roughness: opts.rough ?? 0.8,
       metalness: opts.metal ?? 0,
-      emissive: opts.emissive ? new THREE.Color(opts.emissive) : undefined,
+      ...(opts.emissive ? { emissive: new THREE.Color(opts.emissive) } : {}),
       emissiveIntensity: opts.ei ?? 0,
     });
     cache.set(key, m);
@@ -42,23 +42,24 @@ export const cylGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 20);
 export const sphGeo = new THREE.SphereGeometry(0.5, 16, 12);
 
 export const FLOOR_COLORS: Record<string, string> = {
-  living: "#c9a77f",
-  bedroom: "#d6bc98",
-  master: "#cfae86",
-  kitchen: "#e4e0d8",
-  bath: "#d7dde0",
-  foyer: "#ded3c2",
-  balcony: "#b9b2a6",
-  utility: "#d0ccc4",
+  // brochure plan-render palette
+  living: "#ccc4b9",
+  bedroom: "#c8c4b9",
+  master: "#a78566",
+  kitchen: "#ccc4b9",
+  bath: "#9e9586",
+  foyer: "#ccc4b9",
+  balcony: "#9a7d5d",
+  utility: "#a19275",
   office: "#bfc3c6",
   cabin: "#b58e66",
   conference: "#c2a07a",
   pantry: "#e2ddd5",
   showroom: "#efece6",
   storage: "#b8b4ad",
-  dining: "#c9a77f",
-  passage: "#ded3c2",
-  walkin: "#cfae86",
+  dining: "#ccc4b9",
+  passage: "#ccc4b9",
+  walkin: "#a78566",
 };
 
 /* ------------------------------------------------------------------ photo-scanned ground materials (world-space UVs) */

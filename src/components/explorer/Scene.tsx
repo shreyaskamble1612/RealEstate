@@ -24,9 +24,12 @@ export const PRESETS: Record<string, { pos: [number, number, number]; target: [n
   aerial: { pos: [150, 150, 300], target: [-15, 12, 5] },
   front: { pos: [124, 7, 122], target: [60, 13, 70] },
   entrance: { pos: [6, 3.2, 128], target: [6, 6.5, 85] },
-  driveway: { pos: [6, 2.4, 93], target: [4, 4, 35] },
-  courtyard: { pos: [-35, 30, 4], target: [-34, 0, -34] },
-  clubhouse: { pos: [40, 4, 46], target: [40, 5, 14] },
+  // brochure driveway shot: over the IN lane towards the basement ramp & water-feature podium
+  driveway: { pos: [3.5, 3.4, 94], target: [14, -1.2, 62] },
+  commercialEntry: { pos: [124, 5.5, 66], target: [100, 2.5, 40] },
+  courtyard: { pos: [-62, 42, 4], target: [-38, 0, -40] },
+  // pool-night brochure shot: from the cascade end, across the water to the clubhouse
+  clubhouse: { pos: [-57, 2.3, -55], target: [-28, 4.5, -22] },
 };
 
 /** publishes the camera's real-world compass heading & position for the compass HUD */
@@ -74,7 +77,9 @@ function CameraRig() {
     c.minDistance = first ? 0.05 : 4;
     c.maxDistance = first ? 0.5 : 1400;
     c.maxPolarAngle = first ? Math.PI * 0.85 : Math.PI * 0.48;
-    c.smoothTime = 0.55;
+    // long, eased glides between views (camera-controls smooth-damps: fast start, soft landing)
+    c.smoothTime = first ? 0.55 : 1.05;
+    c.draggingSmoothTime = 0.18;
 
     const t = TOWERS.find((x) => x.id === towerId);
     if (level === "site" || !t) {

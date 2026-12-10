@@ -3,6 +3,7 @@ import type { Room, UnitType } from "@/data/project";
 import { roomSides, freeSpot, isOpenPair, doorHinge, type Seg, type Side, type SideInfo, WALL_T } from "../layout";
 import { M, B, tiled } from "./kit";
 import * as P from "./pieces";
+import { CoveCeiling, BedPanel, ArcLamp, OpenWardrobe, Ottoman } from "./luxury";
 
 const IN = WALL_T + 0.01; // inner face of a wall, measured from the room edge
 
@@ -112,6 +113,18 @@ function Living({ r, s, night, ceiling }: { r: Room; s: Record<Side, SideInfo>; 
         <P.Rug w={2.4} d={1.9} v={0} />
       </Free>,
     );
+    // brass arc lamp at one end of the sofa, its shade over the sofa arm
+    const sofaX = wallX + dir * (dist - 0.46);
+    for (const k of [1, -1]) {
+      const lz = tvAt + k * (sofaLen / 2 + 0.28);
+      if (lz - 0.2 < r.z + IN || lz + 0.2 > r.z + r.d - IN) continue;
+      out.push(
+        <Free key="lamp" x={sofaX + dir * 0.15} z={lz} ry={k > 0 ? Math.PI : 0}>
+          <ArcLamp night={night} reach={0.55} />
+        </Free>,
+      );
+      break;
+    }
     // art on the wall behind the sofa, if it is solid there
     const back = opposite[tvSide];
     const artAt = freeSpot(s[back], 1.3, { avoidGlass: true, prefer: tvAt });
@@ -121,6 +134,53 @@ function Living({ r, s, night, ceiling }: { r: Room; s: Record<Side, SideInfo>; 
           <P.WallArt w={1.1} h={0.75} v={0} />
         </Piece>,
       );
+  }
+  if (!tvSide) {
+    // no solid side wall for a TV: put the sofa against the most solid wall, facing into the room,
+    // with the coffee table, rug and lamp in front and the TV on the opposite wall if it is solid
+    let best: { sd: Side; iv: [number, number]; score: number } | null = null;
+    for (const sd of ["x0", "x1", "z0", "z1"] as Side[]) {
+      if (perp(r, sd) - IN * 2 < 2.8 || (canDine && sd === "z0")) continue; // the dining table takes the z0 end
+      // a sofa may back onto a window (not onto a door or the balcony slider)
+      const solid = clearOfDoors(r, s, sd, longest(freeIntervals(s[sd], true)), 1.0);
+      const iv = solid && solid[1] - solid[0] >= 1.7 ? solid : clearOfDoors(r, s, sd, longest(freeIntervals(s[sd], false)), 1.0);
+      if (!iv || iv[1] - iv[0] < 1.7) continue;
+      const opp = longest(freeIntervals(s[opposite[sd]], true));
+      const score = iv[1] - iv[0] + (iv === solid ? 3 : 0) + (opp && opp[1] - opp[0] >= 1.6 ? 2 : 0);
+      if (!best || score > best.score) best = { sd, iv, score };
+    }
+    if (best) {
+      const { sd, iv } = best;
+      const c = (iv[0] + iv[1]) / 2;
+      const sofaLen = Math.min(2.4, iv[1] - iv[0] - 0.2);
+      out.push(
+        <Piece key="sofa" r={r} side={sd} along={c} depth={0.95}>
+          <P.Sofa len={sofaLen} />
+        </Piece>,
+        <Piece key="rug" r={r} side={sd} along={c} depth={3.0}>
+          <P.Rug w={Math.min(2.6, sofaLen + 0.4)} d={1.9} v={0} />
+        </Piece>,
+        <Piece key="ct" r={r} side={sd} along={c} depth={3.5}>
+          <P.CoffeeTable w={1.1} d={0.6} />
+        </Piece>,
+      );
+      const lampAt = [c + sofaLen / 2 + 0.3, c - sofaLen / 2 - 0.3].find((a) => a - 0.2 > iv[0] && a + 0.2 < iv[1]);
+      if (lampAt !== undefined)
+        out.push(
+          <Piece key="lamp" r={r} side={sd} along={lampAt} depth={0.5}>
+            <ArcLamp night={night} reach={0.55} />
+          </Piece>,
+        );
+      const opp = longest(freeIntervals(s[opposite[sd]], true));
+      if (opp && opp[1] - opp[0] >= 1.6 && perp(r, sd) >= 3.6) {
+        const at = Math.min(Math.max(c, opp[0] + 0.9), opp[1] - 0.9);
+        out.push(
+          <Piece key="tv" r={r} side={opposite[sd]} along={at} depth={0.45}>
+            <P.TVUnit w={Math.min(2.4, opp[1] - opp[0] - 0.1)} night={night} />
+          </Piece>,
+        );
+      }
+    }
   }
   if (canDine) {
     const seats = r.w >= 4.6 && r.d >= 6 ? 6 : 4;
@@ -135,17 +195,7 @@ function Living({ r, s, night, ceiling }: { r: Room; s: Record<Side, SideInfo>; 
     <P.PottedPlant key="pl1" kind="areca" size={1.15} p={[r.x + IN + 0.32, 0, r.z + r.d - IN - 0.35]} />,
     <P.PottedPlant key="pl2" kind="money" size={0.9} p={[r.x + r.w - IN - 0.3, 0, r.z + r.d - IN - 0.32]} pot="black" />,
   );
-  if (ceiling)
-    out.push(
-      <group key="fan" position={[r.x + r.w / 2, 0, zL]}>
-        <P.CeilingFan />
-      </group>,
-      ...[-1, 1].map((k) => (
-        <group key={`dl${k}`} position={[r.x + r.w / 2 + k * r.w * 0.3, 0, zL]}>
-          <P.DownLight night={night} />
-        </group>
-      )),
-    );
+  if (ceiling) out.push(<CoveCeiling key="cove" r={r} night={night} />);
   return <>{out}</>;
 }
 
@@ -318,9 +368,21 @@ function Bedroom({ r, s, night, ceiling, master, leafHere, walkin }: { r: Room; 
             <P.Bed w={it.w} duvet={master ? "#8f8a84" : "#c9c2b8"} />
           </group>
         </Piece>,
-        <Piece key="art" r={r} side={it.side} along={it.along} depth={0.03} y={1.72}>
-          <P.WallArt w={Math.min(1.2, it.w * 0.7)} h={0.5} v={master ? 2 : 1} />
-        </Piece>,
+        (() => {
+          // fluted panel across the bed wall, within the stretch of solid wall the bed stands on
+          const iv = freeIntervals(s[it.side], true).find(([a, b]) => it.along > a && it.along < b);
+          if (!iv) return null;
+          const want = it.w + 1.7;
+          const a = Math.max(iv[0] + 0.02, it.along - want / 2), b = Math.min(iv[1] - 0.02, it.along + want / 2);
+          if (b - a < it.w + 0.3) return null;
+          return (
+            <Piece key="panel" r={r} side={it.side} along={(a + b) / 2} depth={0.03}>
+              <group position={[it.along - (a + b) / 2, 0, 0]}>
+                <BedPanel w={b - a} bedW={it.w} night={night} />
+              </group>
+            </Piece>
+          );
+        })(),
       );
     else if (it.kind === "stand")
       out.push(
@@ -331,7 +393,7 @@ function Bedroom({ r, s, night, ceiling, master, leafHere, walkin }: { r: Room; 
     else if (it.kind === "wardrobe")
       out.push(
         <Piece key={key} r={r} side={it.side} along={it.along} depth={0.6}>
-          <P.Wardrobe w={it.w} color={master ? "#3a2e27" : "#463830"} />
+          <P.Wardrobe w={it.w} color={master ? "#5a3e2b" : "#6b4a33"} night={night} />
         </Piece>,
       );
     else
@@ -353,12 +415,7 @@ function Bedroom({ r, s, night, ceiling, master, leafHere, walkin }: { r: Room; 
     return ![...L.bodies, ...L.clears, ...L.doorZones].some((p) => hits(p, rc));
   });
   if (c) out.push(<P.PottedPlant key="pl" kind={master ? "areca" : "snake"} size={master ? 1 : 0.9} p={[c[0], 0, c[1]]} />);
-  if (ceiling)
-    out.push(
-      <group key="fan" position={[r.x + r.w / 2, 0, r.z + r.d / 2]}>
-        <P.CeilingFan />
-      </group>,
-    );
+  if (ceiling) out.push(<CoveCeiling key="cove" r={r} night={night} />);
   return <>{out}</>;
 }
 
@@ -915,12 +972,7 @@ function Dining({ r, s, night, ceiling }: { r: Room; s: Record<Side, SideInfo>; 
         <P.WallArt w={Math.min(1.2, best.iv[1] - best.iv[0] - 0.3)} h={0.75} v={1} />
       </Piece>,
     );
-  if (ceiling)
-    out.push(
-      <group key="dl" position={[r.x + r.w / 2, 0, r.z + r.d / 2]}>
-        <P.DownLight night={night} />
-      </group>,
-    );
+  if (ceiling) out.push(<CoveCeiling key="cove" r={r} night={night} band={0.4} />);
   return <>{out}</>;
 }
 
@@ -957,15 +1009,22 @@ function WalkIn({ r, s, night, ceiling }: { r: Room; s: Record<Side, SideInfo>; 
     const w = Math.min(2.4, iv[1] - iv[0]);
     out.push(
       <Piece key={sd} r={r} side={sd} along={(iv[0] + iv[1]) / 2} depth={0.6}>
-        <P.Wardrobe w={w} color="#3a2e27" />
+        <OpenWardrobe w={w} night={night} />
       </Piece>,
     );
     used++;
   }
+  if (r.w >= 2.4 && r.d >= 2.4)
+    out.push(
+      <Free key="pouf" x={r.x + r.w / 2} z={r.z + r.d / 2}>
+        <Ottoman r={0.32} />
+      </Free>,
+    );
   if (ceiling)
     out.push(
       <group key="dl" position={[r.x + r.w / 2, 0, r.z + r.d / 2]}>
         <P.DownLight night={night} />
+        <pointLight position={[0, 2.5, 0]} intensity={night ? 4 : 1.5} distance={4} decay={2} color="#ffd6a0" />
       </group>,
     );
   return <>{out}</>;

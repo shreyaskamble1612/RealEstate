@@ -192,7 +192,7 @@ export function WalkController() {
     const pm = (e: PointerEvent) => {
       if (!drag || !(e.buttons & 1)) return;
       const s = st.current;
-      s.yaw += (e.clientX - drag.x) * 0.0042;
+      s.yaw += (e.clientX - drag.x) * 0.0042 * o.m;
       s.faceAtEnd = null;
       s.pitch = Math.max(-1.1, Math.min(0.9, s.pitch + (e.clientY - drag.y) * 0.0032));
       drag = { x: e.clientX, y: e.clientY };
@@ -213,11 +213,13 @@ export function WalkController() {
       window.removeEventListener("pointerup", pu);
       setWalk(null, null);
     };
-  }, [gl, setWalk]);
+  }, [gl, setWalk, o.m]);
 
   /* unit-local → world */
-  const cos = Math.cos(o.rot), sin = Math.sin(o.rot);
-  const toWorld = (lx: number, ly: number, lz: number, out: THREE.Vector3) => out.set(t.x + o.x + lx * cos + lz * sin, baseY + ly, t.z + o.z - lx * sin + lz * cos);
+  const M = o.M;
+  const toWorld = (lx: number, ly: number, lz: number, out: THREE.Vector3) => out.set(t.x + o.x + M[0] * lx + M[1] * lz, baseY + ly, t.z + o.z + M[2] * lx + M[3] * lz);
+  // in a mirrored flat a left turn on screen is a right turn in unit-local terms
+  const mir = o.m;
   const tmp = useMemo(() => ({ eye: new THREE.Vector3(), look: new THREE.Vector3() }), []);
 
   useFrame((state, rawDt) => {
@@ -227,8 +229,8 @@ export function WalkController() {
     const k = (n: string) => keys.current[n] || vk[n];
     // turning
     if (k("tl") || k("tr")) s.faceAtEnd = null;
-    if (k("tl")) s.yaw += 1.7 * dt;
-    if (k("tr")) s.yaw -= 1.7 * dt;
+    if (k("tl")) s.yaw += 1.7 * dt * mir;
+    if (k("tr")) s.yaw -= 1.7 * dt * mir;
     // desired velocity
     let wx = 0, wz = 0;
     const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
@@ -239,7 +241,7 @@ export function WalkController() {
       s.path = [];
       s.faceAtEnd = null;
       const fwd = (k("f") ? 1 : 0) - (k("b") ? 1 : 0);
-      const side = (k("r") ? 1 : 0) - (k("l") ? 1 : 0);
+      const side = ((k("r") ? 1 : 0) - (k("l") ? 1 : 0)) * mir;
       wx = fx * fwd + rx * side;
       wz = fz * fwd + rz * side;
       const L = Math.hypot(wx, wz) || 1;
@@ -271,7 +273,8 @@ export function WalkController() {
       s.pitch += (-0.32 - s.pitch) * Math.min(1, dt * 2.5);
       if (Math.abs(diff) < 0.01) s.faceAtEnd = null;
     }
-    const a = Math.min(1, dt * (manual || s.path.length ? 7 : 9));
+    // gentle ease in/out so starts, stops and corners glide rather than jerk
+    const a = Math.min(1, dt * (manual || s.path.length ? 3.2 : 4));
     s.vx += (wx - s.vx) * a;
     s.vz += (wz - s.vz) * a;
     const px = s.x, pz = s.z;
@@ -288,16 +291,11 @@ export function WalkController() {
         else s.path.shift();
       }
     }
-    // head bob & sway while walking
-    const sp = Math.hypot(s.vx, s.vz);
-    s.bob += sp * dt * 6.2;
-    const amp = Math.min(1, sp / WALK);
-    const bobY = Math.sin(s.bob * 2) * 0.012 * amp;
-    const swayX = Math.sin(s.bob) * 0.007 * amp;
-    const ex = s.x + rx * swayX, ez = s.z + rz * swayX;
-    toWorld(ex, EYE + bobY, ez, tmp.eye);
+    // smooth glide: no head bob or sway, the camera slides at a steady eye height
+    const ex = s.x, ez = s.z;
+    toWorld(ex, EYE, ez, tmp.eye);
     const cp = Math.cos(s.pitch);
-    toWorld(ex + Math.sin(s.yaw) * cp, EYE + bobY + Math.sin(s.pitch), ez + Math.cos(s.yaw) * cp, tmp.look);
+    toWorld(ex + Math.sin(s.yaw) * cp, EYE + Math.sin(s.pitch), ez + Math.cos(s.yaw) * cp, tmp.look);
     camera.position.copy(tmp.eye);
     camera.lookAt(tmp.look);
     // publish where we are (plan marker, room name)

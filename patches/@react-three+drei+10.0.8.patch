@@ -1,0 +1,16 @@
+diff --git a/node_modules/@react-three/drei/web/Html.js b/node_modules/@react-three/drei/web/Html.js
+index 81d68b7..8b12a4c 100644
+--- a/node_modules/@react-three/drei/web/Html.js
++++ b/node_modules/@react-three/drei/web/Html.js
+@@ -152,8 +152,9 @@ const Html = /* @__PURE__ */React.forwardRef(({
+         if (prepend) target.prepend(el);else target.appendChild(el);
+       }
+       return () => {
+-        if (target) target.removeChild(el);
+-        currentRoot.unmount();
++        if (target && el.parentNode === target) target.removeChild(el);
++        // React 19: a root can't be unmounted synchronously while the parent tree is committing
++        queueMicrotask(() => currentRoot.unmount());
+       };
+     }
+   }, [target, transform]);

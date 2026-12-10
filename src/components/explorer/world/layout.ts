@@ -440,20 +440,20 @@ export function world(): World {
     });
   for (let i = 0; i < 30; i++) {
     const x = -122 + r() * 100, z = 48 + r() * 48;
+    if (x > GATE_X - 12 && x < 20) continue;
     if (!blocked(x, z, 6)) add(r() < 0.5 ? "rain" : "round", x, z, 0.75 + r() * 0.35);
   }
   for (let x = PLOT.x0 + 4; x < PLOT.x1; x += 8) add(r() < 0.5 ? "column" : "round", x, PLOT.z0 + 3, 0.8 + r() * 0.3);
   for (let z = PLOT.z0 + 6; z < 40; z += 8) add("column", PLOT.x0 + 3, z, 0.8 + r() * 0.3);
   for (let z = PLOT.z0 + 6; z < 40; z += 9) add("column", PLOT.x1 - 3, z, 0.8 + r() * 0.3);
-  for (let z = 46; z < 96; z += 7) {
-    add("palm", GATE_X - 6.5, z, 0.75 + r() * 0.15);
-    add("palm", GATE_X + 6.5, z + 3.5, 0.75 + r() * 0.15);
-    add("shrub", GATE_X - 6.2, z, 1.1, 1.0);
-    add("shrub", GATE_X + 6.2, z + 2, 1.1, 1.0);
-    add("shrub", GATE_X - 6.2, z + 3.5, 0.9, 1.0);
-    add("shrub", GATE_X + 6.2, z + 5.5, 0.9, 1.0);
+  // residential driveway (A Tower ground plan): palms in the west retaining planter, shade trees on the median
+  for (let z = 47; z < 93; z += 7) {
+    add("palm", GATE_X - 8, z, 0.75 + r() * 0.15);
+    add("shrub", GATE_X - 9.6, z + 3.5, 1.0, 1.0);
   }
-  for (const [x, z] of [[-46, -36], [-14, -36], [-46, -54], [-14, -54], [-42, -12], [-18, -12], [-60, -10], [-80, -10], [-60, -46], [-80, -46], [10, -18], [-2, -40]] as [number, number][])
+  for (let z = 49; z < 78; z += 7.5) add(r() < 0.5 ? "round" : "rain", GATE_X, z, 0.55 + r() * 0.15);
+  for (let z = 47.5; z < 79; z += 3.6) add("shrub", GATE_X + (r() - 0.5) * 0.8, z, 0.7, 0.8);
+  for (const [x, z] of [[-57, -59], [-57, -44], [-18.5, -59], [-18.5, -43], [-88, -36], [-66, -35], [-46, -35], [-17, -34], [10, -35], [-88, -9], [-67, -9], [-45, -9], [-17, -10], [8, -12], [-72, -63], [-28, -63], [12, -63]] as [number, number][])
     add("palm", x, z, 0.8 + r() * 0.2);
   for (let x = -112; x < 20; x += 12) add("palm", x, 45, 0.85 + r() * 0.2);
   for (const t of TOWERS) {

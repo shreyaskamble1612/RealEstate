@@ -19,16 +19,16 @@ interface Props {
   highlightRoom?: string | null;
 }
 
-const WALL = "#ebe6de"; // warm greige emulsion, matte & smooth
+const WALL = "#e8dccb"; // warm beige emulsion, as in the reference interiors
 
 const FLOOR_FINISH: Partial<Record<RoomKind, Parameters<typeof tiled>[0]>> = {
   living: "vitrified",
   foyer: "vitrified",
   kitchen: "vitrified",
   bedroom: "vitrified",
-  master: "vitrified",
+  master: "wood-floor",
   bath: "bath-floor",
-  utility: "bath-floor",
+  utility: "utility-floor",
   balcony: "balcony",
   office: "office-floor",
   cabin: "carpet",
@@ -38,7 +38,7 @@ const FLOOR_FINISH: Partial<Record<RoomKind, Parameters<typeof tiled>[0]>> = {
   storage: "office-floor",
   dining: "vitrified",
   passage: "vitrified",
-  walkin: "vitrified",
+  walkin: "wood-floor",
 };
 
 function WallPiece({ x, z, len, alongX, y, h, material }: { x: number; z: number; len: number; alongX: boolean; y: number; h: number; material: THREE.Material }) {
@@ -59,7 +59,7 @@ export function UnitInterior({ unit, furnished = true, detail = true, ceiling = 
   const frameMat = mat("#3a3a3e", { metal: 0.6, rough: 0.4 });
 
   return (
-    <group name={`interior-${unit.id}`} position={[unit.tower.x + o.x, y, unit.tower.z + o.z]} rotation={[0, o.rot, 0]}>
+    <group name={`interior-${unit.id}`} position={[unit.tower.x + o.x, y, unit.tower.z + o.z]} rotation={[0, o.rot, 0]} scale={[o.m, 1, 1]}>
       {/* floors */}
       {t.rooms.map((r) => {
         const finish = FLOOR_FINISH[r.kind];
@@ -136,8 +136,10 @@ export function UnitInterior({ unit, furnished = true, detail = true, ceiling = 
       {ceiling &&
         t.rooms
           .filter((r) => r.kind !== "balcony")
-          .map((r) => <mesh key={`c-${r.id}`} geometry={boxGeo} material={mat("#fbfaf7", { rough: 1 })} position={[r.x + r.w / 2, WALL_H + 0.03, r.z + r.d / 2]} scale={[r.w, 0.06, r.d]} />)}
-      {ceiling && <pointLight position={[t.width / 2, 2.5, t.depth / 2]} intensity={night ? 25 : 6} distance={14} color="#ffe2b8" />}
+          .map((r) => <mesh key={`c-${r.id}`} geometry={boxGeo} material={mat("#f7f1e8", { rough: 1 })} position={[r.x + r.w / 2, WALL_H + 0.03, r.z + r.d / 2]} scale={[r.w, 0.06, r.d]} />)}
+      {ceiling && <pointLight position={[t.width / 2, 2.5, t.depth / 2]} intensity={night ? 10 : 3} distance={14} color="#ffe2b8" />}
+      {/* inside the flat: a warm fill so walls and wood read honey-toned, like lamp-lit show flats */}
+      {ceiling && <hemisphereLight args={["#ffe2bd", "#7a5a3e", night ? 0.55 : 0.4]} />}
     </group>
   );
 }

@@ -34,7 +34,8 @@ export const M = {
   ceramic: () => cached("ceramic", () => std({ color: "#f6f5f1", roughness: 0.18 })),
   terracotta: () => cached("terra", () => std({ color: "#a65a3a", roughness: 0.85 })),
   soil: () => cached("soil", () => std({ color: "#3b2a1e", roughness: 1 })),
-  mirror: () => cached("mirror", () => std({ color: "#cfd8dc", roughness: 0.03, metalness: 1 })),
+  // no live reflections: a soft silvery sheen reads as a mirror better than a black metal plate
+  mirror: () => cached("mirror", () => std({ color: "#d9e1e4", roughness: 0.06, metalness: 0.5, emissive: "#3b4043", emissiveIntensity: 0.6 })),
   glass: () =>
     cached("glass", () => new THREE.MeshPhysicalMaterial({ color: "#d6e6ee", roughness: 0.04, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide })),
   lamp: (night: boolean, c = "#fff1d0") => cached(`lamp${c}${night}`, () => std({ color: c, emissive: c, emissiveIntensity: night ? 2.4 : 0.5, roughness: 0.6 })),
@@ -44,15 +45,34 @@ export const M = {
   rug: (v: number) => cached(`rug${v}`, () => std({ map: rugTex(v), roughness: 1 })),
   leaves: (v = 2) => cached(`leaf${v}`, () => std({ map: leafCard(v), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.75 })),
   frond: () => cached("frond", () => std({ map: frondCard(), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.75 })),
+  /** concealed LED strip: always glowing warm white */
+  led: (c = "#ffd59a") => cached(`led${c}`, () => new THREE.MeshBasicMaterial({ color: c, toneMapped: false })),
+  brass: () => cached("brass", () => std({ color: "#b8925a", roughness: 0.28, metalness: 0.95 })),
+  /** soft velvet upholstery (sheen catches the light along the channels) */
+  velvet: (c = "#cbb89d") =>
+    cached(`velvet${c}`, () => new THREE.MeshPhysicalMaterial({ map: fabricTex(c), roughness: 0.8, sheen: 1, sheenRoughness: 0.45, sheenColor: new THREE.Color(c).lerp(new THREE.Color("#ffffff"), 0.35) })),
+  /** tinted bronze glass for wardrobe shutters */
+  bronzeGlass: () =>
+    cached("bronzeGlass", () => new THREE.MeshPhysicalMaterial({ color: "#7a5a3c", roughness: 0.12, metalness: 0.35, transparent: true, opacity: 0.42, depthWrite: false })),
+  /** sheer curtain voile */
+  sheer: () => cached("sheer", () => std({ color: "#f6f1e8", roughness: 1, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false })),
+  gypsum: () => cached("gypsum", () => std({ color: "#f7f4ee", roughness: 0.95 })),
+  /** backlit panel (inside a wardrobe, behind a mirror) */
+  glow: (night: boolean, c = "#f3e2c6") => cached(`glow${c}${night}`, () => std({ color: c, emissive: "#ffd9a0", emissiveIntensity: night ? 0.9 : 0.35, roughness: 0.8 })),
 };
 
 /** a texture-mapped material whose texture repeats every `tile` metres over a w×h face */
-export function tiled(kind: "wood-floor" | "vitrified" | "bath-floor" | "bath-wall" | "kitchen-wall" | "balcony" | "carpet" | "office-floor", w: number, h: number) {
+/**
+ * Finishes follow the brochure floor-plan renders (Tower B/C/D/E PDFs): warm light-grey large-format tiles in the
+ * living/dining/passage/kitchen and secondary bedrooms, walnut planks in the master bedroom, a timber deck on the
+ * balcony, taupe tiles in the toilets with darker wall tiles, beige stone in the utility.
+ */
+export function tiled(kind: "wood-floor" | "vitrified" | "bath-floor" | "bath-wall" | "kitchen-wall" | "balcony" | "utility-floor" | "carpet" | "office-floor", w: number, h: number) {
   const key = `${kind}|${w.toFixed(2)}|${h.toFixed(2)}`;
   return cached(key, () => {
     // photo-scanned floors (Poly Haven): real grain, grout depth and gloss variation
     const scanned: Partial<Record<typeof kind, { id: PbrId; tile: number; color: string; rough: number; ns: number }>> = {
-      "wood-floor": { id: "wood_floor", tile: 2.2, color: "#f2e2cf", rough: 0.75, ns: 0.6 },
+      // (the scanned wood_floor set is too red for the brochure walnut, so wood uses the procedural planks below)
     };
     const sc = scanned[kind];
     if (sc) {
@@ -60,12 +80,13 @@ export function tiled(kind: "wood-floor" | "vitrified" | "bath-floor" | "bath-wa
       return std({ ...t, color: sc.color, roughness: sc.rough, normalScale: new THREE.Vector2(sc.ns, sc.ns) });
     }
     const spec: Record<string, { tex: () => THREE.Texture; tile: number; rough: number }> = {
-      "wood-floor": { tex: () => woodTex("#a77b52", true), tile: 1.6, rough: 0.45 },
-      vitrified: { tex: () => marbleTex("#efe9df", "rgba(165,148,126,0.22)", 2), tile: 2.4, rough: 0.07 },
-      "bath-floor": { tex: () => marbleTex("#b7b1aa", "rgba(80,76,72,0.28)", 2), tile: 1.8, rough: 0.2 },
-      "bath-wall": { tex: () => marbleTex("#d9d0c4", "rgba(150,135,118,0.25)", 1), tile: 1.2, rough: 0.12 },
+      "wood-floor": { tex: () => woodTex("#7a5a42", true), tile: 1.6, rough: 0.45 },
+      vitrified: { tex: () => marbleTex("#9e9589", "rgba(100,90,78,0.14)", 2), tile: 2.4, rough: 0.18 },
+      "bath-floor": { tex: () => marbleTex("#a39a8c", "rgba(80,72,62,0.22)", 2), tile: 1.2, rough: 0.25 },
+      "bath-wall": { tex: () => marbleTex("#7a6a5b", "rgba(50,42,34,0.3)", 1), tile: 1.2, rough: 0.15 },
       "kitchen-wall": { tex: () => tileTex("#d9cdb7", 8, "rgba(140,130,120,0.8)", true), tile: 0.8, rough: 0.2 },
-      balcony: { tex: () => tileTex("#c7beb2", 3, "rgba(120,112,104,0.6)"), tile: 1.8, rough: 0.7 },
+      balcony: { tex: () => woodTex("#9a7d5d", true), tile: 1.4, rough: 0.7 },
+      "utility-floor": { tex: () => tileTex("#a8997c", 3, "rgba(110,98,80,0.6)"), tile: 1.2, rough: 0.6 },
       carpet: { tex: () => carpetTex("#5d6670"), tile: 2, rough: 1 },
       "office-floor": { tex: () => marbleTex("#e2ded7", "rgba(120,118,112,0.2)", 2), tile: 2.4, rough: 0.1 },
     };

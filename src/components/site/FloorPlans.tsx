@@ -6,6 +6,9 @@ import { FloorPlan2D } from "../FloorPlan2D";
 
 const SAMPLE: Record<string, string> = {
   "2bhk": "/explore?tower=E&floor=9&unit=1",
+  "2bhk-end": "/explore?tower=E&floor=9&unit=2",
+  "2bhk-d": "/explore?tower=D&floor=9&unit=8",
+  "3bhk-b": "/explore?tower=B&floor=10&unit=3",
   "3bhk": "/explore?tower=C&floor=10&unit=2",
   "4bhk": "/explore?tower=B&floor=10&unit=1",
   shop: "/explore?tower=A&floor=0&unit=1",
@@ -16,7 +19,8 @@ export function FloorPlans() {
   const ids = Object.keys(UNIT_TYPES);
   const [active, setActive] = useState(ids[0]);
   const t = UNIT_TYPES[active];
-  const towers = TOWERS.filter((tw) => tw.unitType === active || (active === "penthouse" && tw.penthouseFrom) || (active === "shop" && tw.shopFloorsBelow));
+  const towersOf = (id: string) => TOWERS.filter((tw) => tw.layout.slots.some((q) => q.type === id) || (id === "penthouse" && tw.penthouseFrom) || (id === "shop" && tw.shopFloorsBelow));
+  const towers = towersOf(active);
 
   return (
     <div>
@@ -28,6 +32,7 @@ export function FloorPlans() {
             className={`rounded-full px-5 py-2 text-sm border transition ${active === id ? "bg-[var(--ink)] text-white border-[var(--ink)]" : "border-black/15 hover:border-black/40"}`}
           >
             {UNIT_TYPES[id].short}
+            {!UNIT_TYPES[id].commercial && <span className="opacity-60"> · {towersOf(id).map((tw) => tw.id).join(", ")}</span>}
           </button>
         ))}
       </div>

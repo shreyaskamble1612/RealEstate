@@ -5,10 +5,10 @@ import { Html, useTexture } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
 import {
   type Tower as TowerT,
-  CORRIDOR,
+  type CoreKind,
+  coreRect,
   floorBaseY,
   floorHeightOf,
-  floorLabel,
   floorList,
   plateSize,
   towerHeight,
@@ -143,83 +143,157 @@ function TowerTag({ y, id }: { y: number; id: string }) {
   );
 }
 
+/* ------------------------------------------------------------------ footprint from the key plan */
+
+interface Part {
+  kind: CoreKind | "flat";
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  floors?: number[];
+}
+
+const partCache = new WeakMap<TowerT, Part[]>();
+/** every rectangle of a typical floor (tower-local): flats + shared core */
+function footprint(t: TowerT): Part[] {
+  let p = partCache.get(t);
+  if (!p) {
+    p = [
+      ...t.layout.slots.map((q) => {
+        const o = unitOffset(t, q.pos);
+        return { kind: "flat" as const, x: o.cx, z: o.cz, w: o.w, d: o.d };
+      }),
+      ...t.layout.core.map((c) => ({ kind: c.kind, floors: c.floors, ...coreRect(t, c.r) })),
+    ];
+    partCache.set(t, p);
+  }
+  return p;
+}
+/** the enclosed parts that make up the building mass (open refuge / terraces excluded) */
+const solid = (t: TowerT) => footprint(t).filter((p) => p.kind !== "refuge" && p.kind !== "terrace");
+
 /* ------------------------------------------------------------------ residential */
 
 function ResidentialFloor({ t, f, state, night }: { t: TowerT; f: number; state: ShellState; night: boolean }) {
-  const { w, d } = plateSize(t);
   const fh = t.floorHeight;
   const y = floorBaseY(t, f);
   const mats = residentialMats(f % 2, state, night);
+  const refuge = footprint(t).filter((p) => p.kind === "refuge" && p.floors?.includes(f));
   return (
     <group position={[t.x, y, t.z]}>
-      <mesh geometry={boxGeo} material={mats} position={[0, fh / 2, 0]} scale={[w, fh, d]} castShadow receiveShadow userData={{ floor: f }} />
+      {solid(t).map((p, i) => (
+        <mesh key={i} geometry={boxGeo} material={p.kind === "flat" ? mats : CORE_SHELL} position={[p.x, fh / 2, p.z]} scale={[p.w, fh, p.d]} castShadow receiveShadow userData={{ floor: f }} />
+      ))}
+      {/* refuge floors (7 & 12): an open, railed deck in the core */}
+      {refuge.map((p, i) => (
+        <group key={`r${i}`}>
+          <mesh geometry={boxGeo} material={mat("#bfb8ab")} position={[p.x, 0.15, p.z]} scale={[p.w, 0.3, p.d]} receiveShadow userData={{ floor: f }} />
+          <mesh geometry={boxGeo} material={mat("#bfb8ab")} position={[p.x, fh - 0.15, p.z]} scale={[p.w, 0.3, p.d]} castShadow userData={{ floor: f }} />
+          <group position={[p.x, 0, p.z]}>
+            <Rails w={p.w - 0.1} d={p.d - 0.1} y={1.1} />
+          </group>
+        </group>
+      ))}
     </group>
+  );
+}
+const CORE_SHELL = [mat("#cfc6b8", { rough: 0.85 }), mat("#cfc6b8", { rough: 0.85 }), mat("#5b4535"), mat("#5b4535"), mat("#cfc6b8", { rough: 0.85 }), mat("#cfc6b8", { rough: 0.85 })];
+const RAIL = mat("#9aa2a8", { metal: 0.7, rough: 0.3 });
+/** a steel handrail around a w × d rectangle */
+function Rails({ w, d, y }: { w: number; d: number; y: number }) {
+  return (
+    <>
+      {[-1, 1].map((s) => (
+        <group key={s}>
+          <mesh geometry={boxGeo} material={RAIL} position={[0, y, (s * d) / 2]} scale={[w, 0.05, 0.05]} />
+          <mesh geometry={boxGeo} material={RAIL} position={[(s * w) / 2, y, 0]} scale={[0.05, 0.05, d]} />
+        </group>
+      ))}
+    </>
   );
 }
 
 function ResidentialFrame({ t, upTo, night }: { t: TowerT; upTo: number; night: boolean }) {
-  // tan vertical frames & dark notches that run the height of the tower, like the video massing
-  const { w, d } = plateSize(t);
-  const top = upTo;
+  // tan vertical frames & dark notches running the height of the tower on each flat's outer faces
   const tan = mat("#a8855f", { rough: 0.7 });
   const dark = mat("#2e241e", { rough: 0.9 });
-  const items: { p: [number, number, number]; s: [number, number, number]; m: THREE.Material }[] = [];
-  const h = top - t.lobbyHeight;
+  const h = upTo - t.lobbyHeight;
+  const items = useMemo(() => {
+    const out: { p: [number, number, number]; s: [number, number, number]; m: THREE.Material }[] = [];
+    const { w: W, d: D } = plateSize(t);
+    for (const p of footprint(t)) {
+      if (p.kind !== "flat") continue;
+      // faces that sit on the outside of the footprint
+      if (Math.abs(p.z) + p.d / 2 > D / 2 - 0.6) {
+        const sz = Math.sign(p.z) || 1;
+        for (const fx of [-0.3, 0.2]) out.push({ p: [p.x + fx * p.w, 0, p.z + sz * (p.d / 2 + 0.25)], s: [0.6, 1, 0.5], m: tan });
+        out.push({ p: [p.x - 0.05 * p.w, 0, p.z + sz * (p.d / 2 + 0.05)], s: [1.4, 1, 0.2], m: dark });
+      }
+      if (Math.abs(p.x) + p.w / 2 > W / 2 - 0.6) {
+        const sx = Math.sign(p.x) || 1;
+        out.push({ p: [p.x + sx * (p.w / 2 + 0.25), 0, p.z], s: [0.5, 1, 0.6], m: tan });
+      }
+    }
+    return out;
+  }, [t]);
   if (h <= 0) return null;
   const cy = t.lobbyHeight + h / 2;
-  for (const side of [-1, 1]) {
-    // front/back frames
-    for (const fx of [-0.32, 0.18]) items.push({ p: [fx * w, cy, side * (d / 2 + 0.25)], s: [0.7, h, 0.5], m: tan });
-    // notch
-    items.push({ p: [0, cy, side * (d / 2 + 0.05)], s: [1.6, h, 0.2], m: dark });
-    // side frames
-    items.push({ p: [side * (w / 2 + 0.25), cy, d * 0.2], s: [0.5, h, 0.7], m: tan });
-    items.push({ p: [side * (w / 2 + 0.05), cy, -d * 0.15], s: [0.2, h, 1.8], m: dark });
-  }
   return (
     <group position={[t.x, 0, t.z]}>
       {items.map((it, i) => (
-        <mesh key={i} geometry={boxGeo} material={it.m} position={it.p} scale={it.s} castShadow />
+        <mesh key={i} geometry={boxGeo} material={it.m} position={[it.p[0], cy, it.p[2]]} scale={[it.s[0], h, it.s[2]]} castShadow />
       ))}
-      {night && <pointLight position={[0, t.lobbyHeight / 2, d / 2 + 4]} intensity={60} distance={30} color="#ffcf8a" />}
+      {night && <pointLight position={[0, t.lobbyHeight / 2, plateSize(t).d / 2 + 4]} intensity={60} distance={30} color="#ffcf8a" />}
     </group>
   );
 }
 
 function ResidentialLobby({ t, night }: { t: TowerT; night: boolean }) {
-  const { w, d } = plateSize(t);
+  const { d } = plateSize(t);
+  const glass = mat("#2a2d31", { metal: 0.5, rough: 0.2, emissive: "#ffd7a0", ei: night ? 0.8 : 0.12 });
   return (
     <group position={[t.x, 0, t.z]}>
-      <mesh geometry={boxGeo} material={mat("#2a2d31", { metal: 0.5, rough: 0.2, emissive: "#ffd7a0", ei: night ? 0.8 : 0.12 })} position={[0, t.lobbyHeight / 2, 0]} scale={[w - 2, t.lobbyHeight, d - 2]} castShadow />
+      {/* stilt level: glazed lobby under the core, open parking under the flats */}
+      {solid(t).map((p, i) =>
+        p.kind === "flat" ? (
+          <group key={i}>
+            {[-1, 1].flatMap((sx) => [-1, 1].map((sz) => (
+              <mesh key={`${sx}${sz}`} geometry={boxGeo} material={mat("#6d6259")} position={[p.x + sx * (p.w / 2 - 0.4), t.lobbyHeight / 2, p.z + sz * (p.d / 2 - 0.4)]} scale={[0.6, t.lobbyHeight, 0.6]} castShadow />
+            )))}
+          </group>
+        ) : (
+          <mesh key={i} geometry={boxGeo} material={glass} position={[p.x, t.lobbyHeight / 2, p.z]} scale={[p.w, t.lobbyHeight, p.d]} castShadow />
+        ),
+      )}
       <mesh geometry={boxGeo} material={mat("#4a3a2f")} position={[0, t.lobbyHeight - 0.2, d / 2 + 2.5]} scale={[10, 0.4, 5]} castShadow />
       <mesh geometry={boxGeo} material={mat("#c9a77f")} position={[0, t.lobbyHeight - 0.45, d / 2 + 2.5]} scale={[9.6, 0.1, 4.6]} />
       {[-4.6, 4.6].map((x) => (
         <mesh key={x} geometry={boxGeo} material={mat("#2e2a27")} position={[x, (t.lobbyHeight - 0.4) / 2, d / 2 + 4.8]} scale={[0.35, t.lobbyHeight - 0.4, 0.35]} />
-      ))}
-      {[-1, 1].map((s) => (
-        <mesh key={s} geometry={boxGeo} material={mat("#3a2f28")} position={[s * 7, 0.45, d / 2 + 1.2]} scale={[3, 0.9, 1.2]} />
       ))}
     </group>
   );
 }
 
 function ResidentialCrown({ t, night }: { t: TowerT; night: boolean }) {
-  const { w, d } = plateSize(t);
   const h = towerHeight(t);
   const clad = mat("#7d5f48");
   const tan = mat("#a8855f");
+  // lift machine room & overhead tank sit over the lifts and stairs
+  const core = footprint(t).filter((p) => p.kind === "lift" || p.kind === "stair");
+  const x0 = Math.min(...core.map((p) => p.x - p.w / 2)), x1 = Math.max(...core.map((p) => p.x + p.w / 2));
+  const z0 = Math.min(...core.map((p) => p.z - p.d / 2)), z1 = Math.max(...core.map((p) => p.z + p.d / 2));
   return (
     <group position={[t.x, h, t.z]}>
-      <mesh geometry={boxGeo} material={mat("#4e3c30")} position={[0, 0.6, 0]} scale={[w + 0.4, 1.2, d + 0.4]} castShadow />
-      <mesh geometry={boxGeo} material={clad} position={[-w * 0.22, 2.8, -d * 0.1]} scale={[w * 0.4, 4.4, d * 0.45]} castShadow />
-      <mesh geometry={boxGeo} material={clad} position={[w * 0.2, 4.2, d * 0.12]} scale={[w * 0.28, 7, d * 0.3]} castShadow />
-      <mesh geometry={boxGeo} material={tan} position={[w * 0.2, 7.9, d * 0.12]} scale={[w * 0.32, 0.4, d * 0.34]} />
-      {t.penthouseFrom && (
-        <>
-          <mesh geometry={boxGeo} material={mat("#3b8fb5", { rough: 0.1, metal: 0.2, emissive: "#1d6a8a", ei: night ? 0.8 : 0 })} position={[w * 0.05, 1.3, d * 0.3]} scale={[w * 0.45, 0.15, d * 0.18]} />
-          <mesh geometry={boxGeo} material={mat("#cbbca6")} position={[w * 0.05, 1.22, d * 0.3]} scale={[w * 0.55, 0.12, d * 0.26]} />
-        </>
-      )}
+      {solid(t).map((p, i) => (
+        <group key={i}>
+          <mesh geometry={boxGeo} material={mat("#4e3c30")} position={[p.x, 0.6, p.z]} scale={[p.w + 0.4, 1.2, p.d + 0.4]} castShadow />
+          {p.kind === "flat" && <mesh geometry={boxGeo} material={mat("#8f8a82", { rough: 0.95 })} position={[p.x, 1.22, p.z]} scale={[p.w - 0.4, 0.05, p.d - 0.4]} />}
+        </group>
+      ))}
+      <mesh geometry={boxGeo} material={clad} position={[(x0 + x1) / 2, 3.4, (z0 + z1) / 2]} scale={[x1 - x0 + 0.6, 4.4, z1 - z0 + 0.6]} castShadow />
+      <mesh geometry={boxGeo} material={tan} position={[(x0 + x1) / 2, 5.8, (z0 + z1) / 2]} scale={[x1 - x0 + 1.2, 0.4, z1 - z0 + 1.2]} castShadow />
+      <mesh geometry={boxGeo} material={mat("#6f6a64")} position={[(x0 + x1) / 2, 7.2, (z0 + z1) / 2]} scale={[(x1 - x0) * 0.7, 2.4, (z1 - z0) * 0.6]} castShadow />
       <TowerTag y={12} id={t.id} />
     </group>
   );
@@ -426,6 +500,86 @@ function CommercialBuilding({ t, night, cut, showAbove, hoverFloor, towerLevel, 
 
 /* ------------------------------------------------------------------ floor plate (cut-away) */
 
+const STEEL = mat("#a7adb3", { metal: 0.85, rough: 0.25 });
+const SHAFT = mat("#3b3f44", { rough: 0.7 });
+const LOBBY_FLOOR = mat("#d9d2c6", { rough: 0.35 });
+const STAIR = mat("#b9b2a6", { rough: 0.8 });
+
+/** the shared core of a typical floor, traced from the key plan: lift lobby & passages, lifts, staircases, ducts, refuge / terrace */
+function Core({ t, f, y, h }: { t: TowerT; f: number; y: number; h: number }) {
+  const parts = footprint(t).filter((p) => p.kind !== "flat" && (!p.floors || p.floors.includes(f)));
+  const lobbies = parts.filter((p) => p.kind === "lobby");
+  return (
+    <group position={[t.x, y, t.z]}>
+      {parts.map((p, i) => {
+        switch (p.kind) {
+          case "lobby":
+            return <mesh key={i} geometry={boxGeo} material={LOBBY_FLOOR} position={[p.x, 0.02, p.z]} scale={[p.w, 0.04, p.d]} receiveShadow />;
+          case "lift": {
+            // doors face the nearest lobby
+            let best = lobbies[0], bd = Infinity;
+            for (const l of lobbies) {
+              const dd = Math.hypot(Math.max(Math.abs(p.x - l.x) - l.w / 2, 0), Math.max(Math.abs(p.z - l.z) - l.d / 2, 0));
+              if (dd < bd) { bd = dd; best = l; }
+            }
+            const dx = best ? best.x - p.x : 0, dz = best ? best.z - p.z : 1;
+            const alongX = Math.abs(dx) / (p.w || 1) > Math.abs(dz) / (p.d || 1);
+            const ry = alongX ? (dx > 0 ? Math.PI / 2 : -Math.PI / 2) : dz > 0 ? 0 : Math.PI;
+            const half = alongX ? p.w / 2 : p.d / 2;
+            const span = alongX ? p.d : p.w;
+            return (
+              <group key={i} position={[p.x, 0, p.z]}>
+                <mesh geometry={boxGeo} material={SHAFT} position={[0, h / 2, 0]} scale={[p.w - 0.05, h, p.d - 0.05]} castShadow />
+                <group rotation={[0, ry, 0]}>
+                  <mesh geometry={boxGeo} material={STEEL} position={[0, 1.05, half + 0.01]} scale={[Math.min(1.1, span * 0.7), 2.1, 0.04]} />
+                  <mesh geometry={boxGeo} material={SHAFT} position={[0, 1.05, half + 0.035]} scale={[0.02, 2.1, 0.02]} />
+                  <mesh geometry={boxGeo} material={mat("#e9e3d6", { emissive: "#ffe6b0", ei: 0.6 })} position={[Math.min(0.55, span * 0.35) + 0.18, 1.2, half + 0.03]} scale={[0.08, 0.16, 0.02]} />
+                </group>
+              </group>
+            );
+          }
+          case "stair": {
+            // two flights along the long side of the well, rising to the cut height
+            const along = p.w >= p.d;
+            const L = along ? p.w : p.d, Wd = along ? p.d : p.w;
+            const n = 9, rise = Math.min(h, 1.6) / n;
+            const steps = [];
+            for (let k = 0; k < n; k++) {
+              const u = -L / 2 + 0.6 + ((L - 1.2) * (k + 0.5)) / n;
+              const v = -Wd / 4;
+              steps.push(
+                <mesh key={k} geometry={boxGeo} material={STAIR} position={along ? [u, (k + 1) * rise / 2, v] : [v, (k + 1) * rise / 2, u]} scale={along ? [(L - 1.2) / n + 0.01, (k + 1) * rise, Wd / 2 - 0.1] : [Wd / 2 - 0.1, (k + 1) * rise, (L - 1.2) / n + 0.01]} castShadow />,
+              );
+            }
+            return (
+              <group key={i} position={[p.x, 0, p.z]}>
+                <mesh geometry={boxGeo} material={STAIR} position={[0, 0.03, 0]} scale={[p.w, 0.06, p.d]} receiveShadow />
+                {steps}
+                <mesh geometry={boxGeo} material={RAIL} position={along ? [0, 1.0, 0] : [0, 1.0, 0]} scale={along ? [L - 1.2, 0.05, 0.05] : [0.05, 0.05, L - 1.2]} />
+              </group>
+            );
+          }
+          case "duct":
+            return <mesh key={i} geometry={boxGeo} material={mat("#8c8780", { rough: 0.9 })} position={[p.x, h / 2, p.z]} scale={[p.w, h, p.d]} castShadow />;
+          case "refuge":
+          case "terrace":
+            return (
+              <group key={i} position={[p.x, 0, p.z]}>
+                <mesh geometry={boxGeo} material={p.kind === "terrace" ? mat("#8aa46b", { rough: 0.95 }) : mat("#cdc5b6")} position={[0, 0.04, 0]} scale={[p.w, 0.08, p.d]} receiveShadow />
+                <Rails w={p.w} d={p.d} y={1.05} />
+                <Html position={[0, 1.4, 0]} center zIndexRange={[15, 0]} style={{ pointerEvents: "none" }}>
+                  <div className="core-tag">{p.kind === "terrace" ? "Terrace" : "Refuge area"}</div>
+                </Html>
+              </group>
+            );
+          default:
+            return null;
+        }
+      })}
+    </group>
+  );
+}
+
 function FloorPlate({ t, f, night, showLabels, activePos }: { t: TowerT; f: number; night: boolean; showLabels: boolean; activePos: number | null }) {
   const { w, d } = plateSize(t);
   const y = floorBaseY(t, f);
@@ -440,9 +594,12 @@ function FloorPlate({ t, f, night, showLabels, activePos }: { t: TowerT; f: numb
 
   return (
     <group>
-      <mesh geometry={boxGeo} material={mat(t.use === "Commercial" ? "#3d3c3c" : "#e6dfd3")} position={[t.x, y - 0.15, t.z]} scale={[w + 0.5, 0.3, d + 0.5]} receiveShadow />
-      <mesh geometry={boxGeo} material={mat("#d8d0c2", { rough: 0.5 })} position={[t.x, y + 0.02, t.z]} scale={[w, 0.04, CORRIDOR]} />
-      <mesh geometry={boxGeo} material={mat("#8e9399", { metal: 0.4, rough: 0.4 })} position={[t.x, y + coreH / 2, t.z]} scale={[3.2, coreH, 1.3]} />
+      {t.use === "Commercial" ? (
+        <mesh geometry={boxGeo} material={mat("#3d3c3c")} position={[t.x, y - 0.15, t.z]} scale={[w + 0.5, 0.3, d + 0.5]} receiveShadow />
+      ) : (
+        solid(t).map((p, i) => <mesh key={i} geometry={boxGeo} material={mat("#e6dfd3")} position={[t.x + p.x, y - 0.15, t.z + p.z]} scale={[p.w + 0.5, 0.3, p.d + 0.5]} receiveShadow />)
+      )}
+      <Core t={t} f={f} y={y} h={coreH} />
       {units.map((u) => {
         const o = unitOffset(t, u.pos);
         const active = activePos === u.pos;
@@ -452,7 +609,7 @@ function FloorPlate({ t, f, night, showLabels, activePos }: { t: TowerT; f: numb
           <group key={u.id}>
             <UnitInterior unit={u} furnished={furnished} detail={active || !u.type.commercial} ceiling={isWalk && active} night={night} highlightRoom={active && level === "unit" && view === "dollhouse" ? roomId : null} />
             {level === "floor" && (
-              <group position={[t.x + o.x, y, t.z + o.z]} rotation={[0, o.rot, 0]}>
+              <group position={[t.x + o.x, y, t.z + o.z]} rotation={[0, o.rot, 0]} scale={[o.m, 1, 1]}>
                 <mesh
                   geometry={boxGeo}
                   position={[u.type.width / 2, 1.5, u.type.depth / 2]}
@@ -590,12 +747,23 @@ export function Tower({ t, night }: { t: TowerT; night: boolean }) {
       )}
       {towerLevel && hoverFloor !== null && ptr && (
         <Html position={[ptr.x, ptr.y + 1.5, ptr.z]} center zIndexRange={[40, 0]} style={{ pointerEvents: "none" }}>
-          <div className="floor-tip">
-            <strong>{floorLabel(t, hoverFloor)}</strong>
-            <span>
-              {unitsOnFloor(t, hoverFloor).filter((u) => u.status === "available").length} of {unitCount(t)} available · {unitsOnFloor(t, hoverFloor)[0].type.short}
-            </span>
-            <em>Click to enter</em>
+          <div className="res-card floor-card">
+            <div className="flex items-start gap-4">
+              <div>
+                <p className="res-k">{commercial ? "Level" : "Floor"}</p>
+                <p className="text-4xl font-extralight leading-none tabular-nums tracking-tight">{String(hoverFloor).padStart(2, "0")}</p>
+              </div>
+              <div className="pt-0.5">
+                <p className="font-display text-lg leading-tight">{t.name}</p>
+                <p className="text-[11px] text-white/70">
+                  {unitCount(t)} {commercial ? "units" : "residences"} · {unitsOnFloor(t, hoverFloor)[0].type.short}
+                </p>
+                {(() => {
+                  const free = unitsOnFloor(t, hoverFloor).filter((u) => u.status === "available").length;
+                  return <p className={`res-pill ${free ? "" : "res-pill--sold"}`}>{free ? `${free} available · click to enter` : "Sold out"}</p>;
+                })()}
+              </div>
+            </div>
           </div>
         </Html>
       )}

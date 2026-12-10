@@ -527,7 +527,7 @@ function City({ night }: { night: boolean }) {
 
 type VType = "car" | "auto" | "bus" | "bike";
 
-function vehicleGeo(type: VType) {
+export function vehicleGeo(type: VType) {
   const parts: THREE.BufferGeometry[] = [];
   const box = (w: number, h: number, d: number, x: number, y: number, shade: number) => {
     const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
@@ -557,7 +557,7 @@ function vehicleGeo(type: VType) {
   return mergeGeometries(parts)!;
 }
 
-const V_COLORS: Record<VType, string[]> = {
+export const V_COLORS: Record<VType, string[]> = {
   car: ["#f2f2f0", "#f2f2f0", "#c9cbcd", "#8a8d91", "#1d1e20", "#a81e1e", "#1f3f7a", "#e9e4d6", "#4a5a3c", "#7a2b2b"],
   auto: ["#e2c62c", "#2f6d35", "#e2c62c"],
   bus: ["#b8352c", "#d8d3c4", "#3b6aa8"],

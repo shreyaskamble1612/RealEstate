@@ -83,3 +83,6 @@ export const useExplorer = create<ExplorerState>((set, get) => ({
     if (s.level === "tower") return get().goSite();
   },
 }));
+
+// dev-only handle so headless screenshot scripts can drive the explorer
+if (typeof window !== "undefined" && process.env.NODE_ENV !== "production") (window as unknown as { __explorer: typeof useExplorer }).__explorer = useExplorer;

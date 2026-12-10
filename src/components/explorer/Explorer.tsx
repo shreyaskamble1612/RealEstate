@@ -27,6 +27,7 @@ const PRESET_LIST: [string, string][] = [
   ["front", "Front view"],
   ["entrance", "Entrance gate"],
   ["driveway", "Driveway"],
+  ["commercialEntry", "Commercial entry"],
   ["courtyard", "Courtyard"],
   ["clubhouse", "Clubhouse"],
 ];
