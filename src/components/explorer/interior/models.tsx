@@ -30,9 +30,20 @@ export type ModelId =
   | "modern_wooden_cabinet"
   | "ceiling_fan"
   | "street_lamp_01"
-  | "outdoor_table_chair_set_01";
+  | "outdoor_table_chair_set_01"
+  | "modern_arm_chair_01"
+  | "coffee_table_round_01"
+  | "Ottoman_01"
+  | "ceramic_vase_01"
+  | "ceramic_vase_03"
+  | "hanging_picture_frame_02"
+  | "standing_picture_frame_01"
+  // Wayfair furniture from the Khronos glTF sample assets (CC-BY 4.0, credited in the site footer)
+  | "GlamVelvetSofa"
+  | "SheenChair";
 
-export const modelUrl = (id: ModelId) => `/assets/models/${id}/${id}.gltf`;
+const GLB = new Set<ModelId>(["GlamVelvetSofa", "SheenChair"]);
+export const modelUrl = (id: ModelId) => `/assets/models/${id}/${id}.${GLB.has(id) ? "glb" : "gltf"}`;
 
 interface FitProps {
   id: ModelId;
@@ -47,9 +58,11 @@ interface FitProps {
   /** stretch to the exact box instead of a uniform fit (good for sofas/tables of varying length) */
   stretch?: boolean;
   shadows?: boolean;
+  /** recolour materials whose name contains a key (e.g. { fabric: "#cdbda6" }); the scan's own texture stays */
+  tint?: Record<string, string>;
 }
 
-function Fitted({ id, w, h, d, yaw = 0, anchor = "floor", stretch = false, shadows = true }: FitProps) {
+function Fitted({ id, w, h, d, yaw = 0, anchor = "floor", stretch = false, shadows = true, tint }: FitProps) {
   const { scene } = useGLTF(modelUrl(id));
   const obj = useMemo(() => {
     const root = scene.clone(true);
@@ -72,10 +85,22 @@ function Fitted({ id, w, h, d, yaw = 0, anchor = "floor", stretch = false, shado
       if (m.isMesh) {
         m.castShadow = shadows;
         m.receiveShadow = true;
+        if (tint) {
+          const mat = m.material as THREE.MeshStandardMaterial;
+          const key = Object.keys(tint).find((k) => mat.name.toLowerCase().includes(k.toLowerCase()));
+          if (key) {
+            const c = mat.clone();
+            c.color.set(tint[key]);
+            const pm = c as THREE.MeshPhysicalMaterial;
+            if (pm.sheen) pm.sheenColor?.set(tint[key]).lerp(new THREE.Color("#ffffff"), 0.4);
+            m.material = c;
+          }
+        }
       }
     });
     return wrap;
-  }, [scene, w, h, d, yaw, anchor, stretch, shadows]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- tint is a literal per call site
+  }, [scene, w, h, d, yaw, anchor, stretch, shadows, JSON.stringify(tint)]);
   return <primitive object={obj} />;
 }
 

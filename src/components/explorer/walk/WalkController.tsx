@@ -8,10 +8,11 @@ import { useExplorer } from "../store";
 import { buildNav, collide, exitsOf, interiorBaseY, planPath, roomAt, type Box, type DoorLink } from "./nav";
 import { roomSides } from "../layout";
 import { bathLayout } from "../interior/rooms";
+import { activate, nearestOpenable, openables } from "../interior/doors";
 
 const EYE = 1.62;
-const WALK = 1.35; // m/s
-const RUN = 2.6;
+const WALK = 2.1; // m/s (raised at the client's request; still eased so it glides)
+const RUN = 3.8;
 
 /* ------------------------------------------------------------------ arrow geometry (a flat chevron) */
 const chevronGeo = (() => {
@@ -101,6 +102,7 @@ export function WalkController() {
   const st = useRef({ x: nav.entry.x, z: nav.entry.z, yaw: nav.entry.yaw, pitch: -0.06, vx: 0, vz: 0, bob: 0, path: [] as [number, number][], faceAtEnd: null as number | null, lastPub: 0, dest: null as [number, number] | null, stuck: 0, replans: 0 });
   const keys = useRef<Record<string, boolean>>({});
   const [room, setRoom] = useState<string | null>(roomAt(nav.t, nav.entry.x, nav.entry.z)?.id ?? null);
+  const leafObjs = useRef<THREE.Object3D[]>([]);
   const reticle = useRef<THREE.Group>(null);
   const target = useRef<THREE.Group>(null);
 
@@ -108,7 +110,8 @@ export function WalkController() {
     if (process.env.NODE_ENV !== "production") (window as unknown as { __walk?: unknown }).__walk = { st: st.current, nav };
   }, [nav]);
 
-  // furniture and open door leaves are obstacles: read their real 3D boxes from the scene
+  // read furniture and open door leaves as real 3D boxes from the scene: furniture only shapes
+  // click-to-walk routes (you can walk through it); door leaves block like walls
   // (again every 2 s, since scanned models stream in after the procedural stand-ins)
   useEffect(() => {
     const box = new THREE.Box3();
@@ -129,20 +132,23 @@ export function WalkController() {
         to.push([box.min.x, box.min.z, box.max.x, box.max.z]);
       };
       root.getObjectByName("furniture")?.children.forEach((o) => add(o));
-      root.traverse((o) => o.name === "door-leaf" && add(o, leaves));
+      const objs: THREE.Object3D[] = [];
+      root.traverse((o) => o.name === "door-leaf" && objs.push(o));
+      leafObjs.current = objs;
+      void leaves;
       nav.obstacles = out;
-      nav.leaves = leaves;
     };
     read();
     const id = window.setInterval(read, 2000);
     return () => window.clearInterval(id);
   }, [scene, unit.id, nav]);
 
-  // arrive at the front door of the flat
+  // arrive at the front door of the flat: outside it while it is still locked (tap the smart lock to get in)
   useEffect(() => {
     const s = st.current;
+    const outside = useExplorer.getState().mainLocked;
     s.x = nav.entry.x;
-    s.z = nav.entry.z;
+    s.z = nav.entry.z - (outside ? 2.3 : 0);
     s.yaw = nav.entry.yaw;
     s.pitch = -0.06;
     s.vx = s.vz = 0;
@@ -153,6 +159,12 @@ export function WalkController() {
   useEffect(() => {
     if (!roomId) return;
     const s = st.current;
+    // asked for a room while still in the corridor: let ourselves in first
+    const ex = useExplorer.getState();
+    if (ex.mainLocked) {
+      ex.unlockMain();
+      for (const [k, it] of openables) if (it.kind === "main") ex.setDoor(k, true);
+    }
     s.path = planPath(nav, s.x, s.z, roomId);
     s.dest = s.path[s.path.length - 1] ?? null;
     s.replans = 0;
@@ -173,9 +185,31 @@ export function WalkController() {
   // keyboard + drag-to-look
   useEffect(() => {
     const el = gl.domElement;
+    const interact = () => {
+      const k = nearestOpenable(camera.position);
+      if (k) activate(k);
+    };
     const MAP: Record<string, string> = { KeyW: "f", ArrowUp: "f", KeyS: "b", ArrowDown: "b", KeyA: "l", KeyD: "r", ArrowLeft: "tl", ArrowRight: "tr", ShiftLeft: "run", ShiftRight: "run" };
     const down = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === "INPUT" || (e.target as HTMLElement)?.tagName === "TEXTAREA") return;
+      if (e.code === "KeyC" && !e.repeat) {
+        // all curtains of the room you are standing in: close them if any is open, otherwise open them all
+        const ex = useExplorer.getState();
+        const here = ex.walkRoom;
+        const mine = [...openables].filter(([k, it]) => it.kind === "curtain" && here && k.endsWith(`:${here}` + k.slice(-2)));
+        const shut = mine.some(([k]) => !ex.doorOpen[k]);
+        mine.forEach(([k]) => ex.setDoor(k, shut));
+        return;
+      }
+      if (e.code === "Escape") {
+        useExplorer.getState().setView("dollhouse");
+        return;
+      }
+      if (e.code === "KeyE" || e.code === "Space") {
+        e.preventDefault();
+        if (!e.repeat) interact();
+        return;
+      }
       const k = MAP[e.code];
       if (!k) return;
       keys.current[k] = true;
@@ -213,7 +247,7 @@ export function WalkController() {
       window.removeEventListener("pointerup", pu);
       setWalk(null, null);
     };
-  }, [gl, setWalk, o.m]);
+  }, [gl, setWalk, o.m, camera]);
 
   /* unit-local → world */
   const M = o.M;
@@ -222,15 +256,41 @@ export function WalkController() {
   const mir = o.m;
   const tmp = useMemo(() => ({ eye: new THREE.Vector3(), look: new THREE.Vector3() }), []);
 
+  const lb = useMemo(() => ({ box: new THREE.Box3(), inv: new THREE.Matrix4(), w: new THREE.Vector3() }), []);
   useFrame((state, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
     const s = st.current;
+    // door leaves swing, so their footprints are re-measured every frame; a shut door blocks its doorway
+    const objs = leafObjs.current;
+    if (objs.length) {
+      const root = objs[0].parent && scene.getObjectByName(`interior-${unit.id}`);
+      if (root) {
+        lb.inv.copy(root.matrixWorld).invert();
+        const leaves: Box[] = [];
+        for (const o of objs) {
+          lb.box.setFromObject(o);
+          if (lb.box.isEmpty()) continue;
+          lb.box.applyMatrix4(lb.inv);
+          leaves.push([lb.box.min.x, lb.box.min.z, lb.box.max.x, lb.box.max.z]);
+        }
+        nav.leaves = leaves;
+      }
+    }
+    // following a route: doors on the way open by themselves as you reach them (not the locked main door)
+    if (s.path.length) {
+      const ex = useExplorer.getState();
+      for (const [key, it] of openables) {
+        if (it.kind === "wardrobe" || it.kind === "curtain" || ex.doorOpen[key] || (it.kind === "main" && ex.mainLocked)) continue;
+        it.obj.getWorldPosition(lb.w);
+        if (Math.hypot(lb.w.x - camera.position.x, lb.w.z - camera.position.z) < 1.5 && Math.abs(lb.w.y - camera.position.y) < 2) ex.setDoor(key, true);
+      }
+    }
     const vk = useExplorer.getState().walkKeys;
     const k = (n: string) => keys.current[n] || vk[n];
     // turning
     if (k("tl") || k("tr")) s.faceAtEnd = null;
-    if (k("tl")) s.yaw += 1.7 * dt * mir;
-    if (k("tr")) s.yaw -= 1.7 * dt * mir;
+    if (k("tl")) s.yaw += 2.2 * dt * mir;
+    if (k("tr")) s.yaw -= 2.2 * dt * mir;
     // desired velocity
     let wx = 0, wz = 0;
     const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);

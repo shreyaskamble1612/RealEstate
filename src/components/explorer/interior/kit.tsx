@@ -20,9 +20,33 @@ function cached<T extends THREE.Material>(key: string, make: () => T): T {
 }
 const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(o);
 
+/** average colour of each scanned texture (measured from diff.jpg), to tint it onto a design colour */
+const VENEER_AVG = { white_oak_veneer: "#907962", smoked_walnut_veneer: "#ba9a7e", plank_flooring_04: "#412417" } as const;
+function tintFor(target: string, avg: string) {
+  const t = new THREE.Color(target), a = new THREE.Color(avg); // both linear after ColorManagement
+  return new THREE.Color(t.r / a.r, t.g / a.g, t.b / a.b);
+}
+
 export const M = {
-  wood: (c = "#8a6243") => cached(`wood${c}`, () => std({ map: woodTex(c), roughness: 0.55 })),
-  fabric: (c = "#8b8f94") => cached(`fab${c}`, () => std({ map: fabricTex(c), roughness: 0.95 })),
+  // real veneer: the scanned white-oak grain, tinted so its average lands on the design colour
+  wood: (c = "#8a6243") =>
+    cached(`wood${c}`, () => {
+      const t = pbr("white_oak_veneer", 1);
+      return std({ map: t.map, normalMap: t.normalMap, normalScale: new THREE.Vector2(0.5, 0.5), roughnessMap: t.roughnessMap, roughness: 0.8, color: tintFor(c, VENEER_AVG.white_oak_veneer) });
+    }),
+  /** figured smoked walnut (feature panels, bed walls) */
+  figured: (c = "#5a3e2b") =>
+    cached(`fig${c}`, () => {
+      const t = pbr("smoked_walnut_veneer", 1);
+      return std({ map: t.map, normalMap: t.normalMap, normalScale: new THREE.Vector2(0.4, 0.4), roughnessMap: t.roughnessMap, roughness: 0.7, color: tintFor(c, VENEER_AVG.smoked_walnut_veneer) });
+    }),
+  // upholstery & bedding: the colour stays the design palette, the weave comes from a scanned linen's
+  // normal + roughness maps, so the cloth catches light like real fabric instead of reading as painted plastic
+  fabric: (c = "#8b8f94") =>
+    cached(`fab${c}`, () => {
+      const t = pbr("rough_linen", 3);
+      return std({ map: fabricTex(c), normalMap: t.normalMap, normalScale: new THREE.Vector2(0.9, 0.9), roughnessMap: t.roughnessMap, roughness: 1 });
+    }),
   lam: (c = "#e9e4da") => cached(`lam${c}`, () => std({ map: laminateTex(c), roughness: 0.45 })),
   marble: () => cached("marble", () => std({ map: marbleTex(), roughness: 0.18 })),
   granite: () => cached("granite", () => std({ ...pbr("granite_tile", 1.5), color: "#8a8580", roughness: 0.6, metalness: 0.05 })),
@@ -50,7 +74,31 @@ export const M = {
   brass: () => cached("brass", () => std({ color: "#b8925a", roughness: 0.28, metalness: 0.95 })),
   /** soft velvet upholstery (sheen catches the light along the channels) */
   velvet: (c = "#cbb89d") =>
-    cached(`velvet${c}`, () => new THREE.MeshPhysicalMaterial({ map: fabricTex(c), roughness: 0.8, sheen: 1, sheenRoughness: 0.45, sheenColor: new THREE.Color(c).lerp(new THREE.Color("#ffffff"), 0.35) })),
+    cached(`velvet${c}`, () => {
+      const t = pbr("velour_velvet", 4);
+      return new THREE.MeshPhysicalMaterial({
+        map: fabricTex(c),
+        normalMap: t.normalMap,
+        normalScale: new THREE.Vector2(0.7, 0.7),
+        roughnessMap: t.roughnessMap,
+        roughness: 0.95,
+        sheen: 1,
+        sheenRoughness: 0.4,
+        sheenColor: new THREE.Color(c).lerp(new THREE.Color("#ffffff"), 0.35),
+      });
+    }),
+  /** nubby bouclé (ottomans, accent chairs, the bed bench) */
+  boucle: (c = "#ece4d6") =>
+    cached(`boucle${c}`, () => {
+      const t = pbr("wool_boucle", 3);
+      return std({ color: c, normalMap: t.normalMap, normalScale: new THREE.Vector2(1.2, 1.2), roughnessMap: t.roughnessMap, roughness: 1 });
+    }),
+  /** soft aniline leather */
+  leather: (c = "#8a5a3a") =>
+    cached(`leather${c}`, () => {
+      const t = pbr("leather_white", 2);
+      return std({ color: c, normalMap: t.normalMap, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: t.roughnessMap, roughness: 0.75 });
+    }),
   /** tinted bronze glass for wardrobe shutters */
   bronzeGlass: () =>
     cached("bronzeGlass", () => new THREE.MeshPhysicalMaterial({ color: "#7a5a3c", roughness: 0.12, metalness: 0.35, transparent: true, opacity: 0.42, depthWrite: false })),
@@ -72,12 +120,15 @@ export function tiled(kind: "wood-floor" | "vitrified" | "bath-floor" | "bath-wa
   return cached(key, () => {
     // photo-scanned floors (Poly Haven): real grain, grout depth and gloss variation
     const scanned: Partial<Record<typeof kind, { id: PbrId; tile: number; color: string; rough: number; ns: number }>> = {
-      // (the scanned wood_floor set is too red for the brochure walnut, so wood uses the procedural planks below)
+      // scanned narrow planks, tinted to the brochure's walnut (master bedroom)
+      "wood-floor": { id: "plank_flooring_04", tile: 1.6, color: tintFor("#6e5038", VENEER_AVG.plank_flooring_04).getStyle(), rough: 0.55, ns: 0.6 },
     };
     const sc = scanned[kind];
     if (sc) {
       const t = pbr(sc.id, Math.max(1, w / sc.tile), Math.max(1, h / sc.tile));
-      return std({ ...t, color: sc.color, roughness: sc.rough, normalScale: new THREE.Vector2(sc.ns, sc.ns) });
+      const m = std({ ...t, roughness: sc.rough, normalScale: new THREE.Vector2(sc.ns, sc.ns) });
+      m.color.copy(kind === "wood-floor" ? tintFor("#6e5038", VENEER_AVG.plank_flooring_04) : new THREE.Color(sc.color));
+      return m;
     }
     const spec: Record<string, { tex: () => THREE.Texture; tile: number; rough: number }> = {
       "wood-floor": { tex: () => woodTex("#7a5a42", true), tile: 1.6, rough: 0.45 },

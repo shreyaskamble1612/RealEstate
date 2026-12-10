@@ -4,8 +4,11 @@
  * so it can be pushed against any wall with <At>.
  */
 import * as THREE from "three";
-import { useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useFrame, type ThreeEvent } from "@react-three/fiber";
+import { Html } from "@react-three/drei";
+import { useExplorer } from "../store";
+import { activate, openables } from "./doors";
 import { rng } from "../world/noise";
 import { M, B, Cy, Sp, Tor, Plane, curtainGeo, frondGeo, type V3 } from "./kit";
 import { Real } from "./models";
@@ -106,10 +109,10 @@ export function TVUnit({ w = 2.2, night }: { w?: number; night: boolean }) {
       <B p={[0, 1.36, -0.16]} s={[1.46, 0.84, 0.03]} r={0.008} m={M.blackGlass()} />
       <Plane p={[0, 1.36, -0.144]} w={1.42} h={0.8} m={M.screen(0, night)} />
       {/* decor */}
-      <Cy p={[cw / 2 - 0.15, 0.6, 0]} rt={0.05} rb={0.07} h={0.18} m={M.ceramic()} />
-      <Sp p={[-cw / 2 + 0.3, 0.58, 0.02]} r={0.07} m={M.brass()} />
-      <B p={[-cw / 2 + 0.55, 0.525, 0.02]} s={[0.24, 0.03, 0.18]} m={M.plain("#3a5a40")} />
-      <PottedPlant kind="snake" size={0.55} p={[cw / 2 - 0.45, 0.51, 0]} />
+      <group position={[0, 0.51, 0]}>
+        <Decor w={cw * 0.7} />
+      </group>
+      <PottedPlant kind="snake" size={0.55} p={[cw / 2 - 0.15, 0.51, 0]} />
     </group>
   );
 }
@@ -146,30 +149,26 @@ export function DiningSet({ seats = 6, night }: { seats?: 4 | 6; night: boolean 
     <group>
       <B p={[0, 0.75, 0]} s={[len, 0.045, 0.92]} r={0.012} m={M.marble()} />
       <B p={[0, 0.69, 0]} s={[len - 0.14, 0.08, 0.8]} m={w} />
-      {[-1, 1].map((sx) => [-1, 1].map((sz) => <B key={`${sx}${sz}`} p={[sx * (len / 2 - 0.1), 0.36, sz * 0.36]} s={[0.07, 0.72, 0.07]} m={w} />))}
+      {/* two solid walnut panel legs, set in from the ends */}
+      {[-1, 1].map((sx) => (
+        <B key={sx} p={[sx * (len / 2 - 0.22), 0.36, 0]} s={[0.09, 0.66, 0.62]} r={0.02} m={w} />
+      ))}
+      {/* velvet dining chairs (scanned, recoloured greige) */}
       {side.map((x) => (
         <group key={x}>
-          <group position={[x, 0, -0.62]}>
-            <DiningChair />
+          <group position={[x, 0, -0.66]}>
+            <VelvetChair color="#cdbb9f" />
           </group>
-          <group position={[x, 0, 0.62]} rotation={[0, Math.PI, 0]}>
-            <DiningChair />
+          <group position={[x, 0, 0.66]} rotation={[0, Math.PI, 0]}>
+            <VelvetChair color="#cdbb9f" />
           </group>
         </group>
       ))}
-      {/* table runner, fruit bowl, glasses */}
+      {/* linen runner and a ceramic centrepiece */}
       <B p={[0, 0.775, 0]} s={[len * 0.72, 0.004, 0.32]} m={M.fabric("#b8865b")} />
-      <Cy p={[0, 0.8, 0]} rt={0.16} rb={0.08} h={0.07} m={M.ceramic()} />
-      {(
-        [
-          [0.05, 0.84, 0.02, "#d6452f"],
-          [-0.06, 0.84, -0.03, "#e8b23a"],
-          [0.0, 0.85, -0.07, "#7fa33b"],
-          [-0.02, 0.88, 0.03, "#e07a1f"],
-        ] as [number, number, number, string][]
-      ).map(([x, y, z, c], i) => (
-        <Sp key={i} p={[x, y, z]} r={0.045} m={M.plain(c, 0.45)} />
-      ))}
+      <group position={[0, 0.777, 0]}>
+        <Real id="ceramic_vase_03" w={0.18} h={0.26} d={0.18} />
+      </group>
       {side.map((x) => (
         <group key={`g${x}`}>
           <Cy p={[x, 0.83, -0.3]} rt={0.035} rb={0.03} h={0.11} m={M.glass()} />
@@ -246,12 +245,56 @@ function NightstandProc({ night }: { night: boolean }) {
   );
 }
 
-export function Wardrobe({ w = 1.8, color = "#5a3e2b", night = false }: { w?: number; color?: string; night?: boolean }) {
+/** one wardrobe shutter on its hinge; swings out when `open` (eased) */
+function Shutter({ hingeX, side, pw, open, children }: { hingeX: number; side: 1 | -1; pw: number; open: boolean; children: React.ReactNode }) {
+  const g = useRef<THREE.Group>(null);
+  const a = useRef(0);
+  useFrame((_, dt) => {
+    const t = open ? 1.75 : 0;
+    const d = t - a.current;
+    if (Math.abs(d) < 1e-3 || !g.current) return;
+    a.current += Math.sign(d) * Math.min(Math.abs(d), Math.max(0.02, Math.abs(d) * 5) * Math.min(dt, 0.05));
+    g.current.rotation.y = -side * a.current;
+  });
+  return (
+    <group ref={g} position={[hingeX, 0, 0.3]}>
+      <group position={[side * (pw / 2), 0, -0.3]}>{children}</group>
+    </group>
+  );
+}
+
+/**
+ * Wardrobe: walnut carcass, lit bays with hanging clothes and folded stacks, bronze-glass and veneer shutters.
+ * In the walkthrough, tapping it (or E nearby) swings every shutter open; tap again to close.
+ */
+export function Wardrobe({ w = 1.8, color = "#5a3e2b", night = false, wKey }: { w?: number; color?: string; night?: boolean; wKey?: string }) {
   const n = Math.max(2, Math.round(w / 0.55));
   const pw = w / n;
   const body = M.wood(color);
+  const anchor = useRef<THREE.Group>(null);
+  const walk = useExplorer((st) => st.view === "walk");
+  const isOpen = useExplorer((st) => (wKey ? !!st.doorOpen[wKey] : false));
+  const interactive = walk && !!wKey;
+  useEffect(() => {
+    if (!wKey || !anchor.current) return;
+    openables.set(wKey, { obj: anchor.current, kind: "wardrobe" });
+    return () => void openables.delete(wKey);
+  }, [wKey]);
   return (
-    <group>
+    <group
+      onClick={(e) => {
+        if (!interactive || e.delta > 6) return;
+        e.stopPropagation();
+        activate(wKey!);
+      }}
+      onPointerOver={(e) => {
+        if (!interactive) return;
+        e.stopPropagation();
+        document.body.style.cursor = "pointer";
+      }}
+      onPointerOut={() => (document.body.style.cursor = "")}
+    >
+      <group ref={anchor} position={[0, 1.1, 0.6]} />
       <B p={[0, 1.15, -0.28]} s={[w, 2.3, 0.04]} m={body} />
       {[-1, 1].map((k) => (
         <B key={k} p={[(k * w) / 2 - k * 0.015, 1.15, 0]} s={[0.03, 2.3, 0.6]} m={body} />
@@ -261,22 +304,49 @@ export function Wardrobe({ w = 1.8, color = "#5a3e2b", night = false }: { w?: nu
       {Array.from({ length: n }).map((_, i) => {
         const x = -w / 2 + pw * (i + 0.5);
         const glass = n > 2 ? i % 2 === 1 : i === 0;
-        const hx = i % 2 === 0 ? x + pw / 2 - 0.05 : x - pw / 2 + 0.05;
+        // shutters open in pairs from the middle of each pair: even ones hinge on their left edge, odd on their right
+        const side: 1 | -1 = i % 2 === 0 ? 1 : -1;
+        const hingeX = side > 0 ? x - pw / 2 + 0.004 : x + pw / 2 - 0.004;
         return (
           <group key={i}>
-            {glass && (
-              <group position={[x, 0, 0]}>
-                <WardrobeBay w={pw - 0.04} night={night} seed={i} />
-              </group>
-            )}
-            {/* shutter: bronze glass in a slim walnut frame, or solid veneer */}
-            <B p={[x, 1.17, 0.29]} s={[pw - 0.008, 2.22, 0.02]} m={glass ? M.bronzeGlass() : body} />
-            {glass &&
-              [-1, 1].map((k) => <B key={k} p={[x + (k * (pw - 0.04)) / 2, 1.17, 0.3]} s={[0.03, 2.22, 0.025]} m={M.wood("#4a3324")} />)}
-            <B p={[hx, 1.1, 0.315]} s={[0.014, 0.9, 0.02]} m={M.brass()} />
+            {/* every bay is fitted out inside (seen through bronze glass, or when the shutters open) */}
+            <group position={[x, 0, 0]}>
+              <WardrobeBay w={pw - 0.04} night={night} seed={i} />
+            </group>
+            <Shutter hingeX={hingeX} side={side} pw={pw} open={interactive && isOpen}>
+              {/* shutter: bronze glass in a slim walnut frame, or solid veneer, with a brass pull */}
+              <B p={[0, 1.17, 0.29]} s={[pw - 0.008, 2.22, 0.02]} m={glass ? M.bronzeGlass() : body} />
+              {glass && [-1, 1].map((k) => <B key={k} p={[(k * (pw - 0.04)) / 2, 1.17, 0.3]} s={[0.03, 2.22, 0.025]} m={M.wood("#4a3324")} />)}
+              <B p={[side * (pw / 2 - 0.05), 1.1, 0.315]} s={[0.014, 0.9, 0.02]} m={M.brass()} />
+            </Shutter>
           </group>
         );
       })}
+      {interactive && !isOpen && (
+        <WardrobeHint />
+      )}
+    </group>
+  );
+}
+
+/** "tap to open" label over a wardrobe, only when the walker is close */
+function WardrobeHint() {
+  const g = useRef<THREE.Group>(null);
+  const [near, setNear] = useState(false);
+  const p = useMemo(() => new THREE.Vector3(), []);
+  useFrame(({ camera }) => {
+    if (!g.current) return;
+    g.current.getWorldPosition(p);
+    const n = Math.hypot(camera.position.x - p.x, camera.position.z - p.z) < 2.6 && Math.abs(camera.position.y - p.y) < 2;
+    if (n !== near) setNear(n);
+  });
+  return (
+    <group ref={g} position={[0, 1.55, 0.35]}>
+      {near && (
+        <Html center zIndexRange={[7, 0]} style={{ pointerEvents: "none" }}>
+          <div className="walk-tag door-tag">Tap or press E to open wardrobe</div>
+        </Html>
+      )}
     </group>
   );
 }
@@ -641,19 +711,102 @@ function PottedPlantProc({ kind = "bushy", size = 1, p = [0, 0, 0], pot = "ceram
 /* ================================================================== doors, curtains, foyer, utility, balcony */
 
 /** door frame + leaf swung open (hinge at local x=-w/2, opening into +z) */
-export function Door({ w = 0.9, h = 2.1, open = 1.4, color = "#3d3029", main = false }: { w?: number; h?: number; open?: number; color?: string; main?: boolean }) {
+/**
+ * Hinged door. In the walkthrough it starts shut and swings open/closed (eased) when tapped or on E;
+ * the flat's main door carries a smart lock that must be unlocked first. Elsewhere it stands open.
+ */
+export function Door({ w = 0.9, h = 2.1, open = 1.4, color = "#3d3029", main = false, doorKey }: { w?: number; h?: number; open?: number; color?: string; main?: boolean; doorKey?: string }) {
   const frame = M.wood("#3f2c20");
+  const leaf = useRef<THREE.Group>(null);
+  const anchor = useRef<THREE.Group>(null);
+  const k = useRef({ a: open, near: false, was: false });
+  const walk = useExplorer((st) => st.view === "walk");
+  const isOpen = useExplorer((st) => (doorKey ? !!st.doorOpen[doorKey] : true));
+  const locked = useExplorer((st) => main && st.mainLocked);
+  const [near, setNear] = useState(false);
+  const interactive = walk && !!doorKey;
+  const target = !interactive ? open : isOpen ? Math.max(open, 1.5) : 0;
+
+  useEffect(() => {
+    if (!doorKey || !anchor.current) return;
+    openables.set(doorKey, { obj: anchor.current, kind: main ? "main" : "door" });
+    return () => void openables.delete(doorKey);
+  }, [doorKey, main]);
+
+  const tmp = useMemo(() => new THREE.Vector3(), []);
+  useFrame(({ camera }, dt) => {
+    const g = leaf.current;
+    if (!g) return;
+    const s = k.current;
+    // entering / leaving the walkthrough snaps the door to its state instead of swinging every door at once
+    if (s.was !== interactive) {
+      s.was = interactive;
+      s.a = target;
+      g.rotation.y = -s.a;
+    }
+    // ease toward the target angle (~0.9 s for a full swing)
+    const d = target - s.a;
+    if (Math.abs(d) > 1e-3) {
+      s.a += Math.sign(d) * Math.min(Math.abs(d), Math.max(0.02, Math.abs(d) * 4.5) * Math.min(dt, 0.05));
+      g.rotation.y = -s.a;
+    }
+    g.userData.closed = interactive && target === 0;
+    if (interactive && anchor.current) {
+      anchor.current.getWorldPosition(tmp);
+      const n = Math.hypot(camera.position.x - tmp.x, camera.position.z - tmp.z) < 2.4 && Math.abs(camera.position.y - tmp.y) < 2;
+      if (n !== s.near) setNear((s.near = n));
+    }
+  });
+
+  const onTap = (e: ThreeEvent<MouseEvent>) => {
+    if (!interactive || e.delta > 6) return;
+    e.stopPropagation();
+    activate(doorKey!);
+  };
+  const led = locked ? "#ff4d4d" : "#3ee07a";
   return (
     <group>
       <B p={[-w / 2 - 0.03, h / 2, 0]} s={[0.06, h, 0.27]} m={frame} />
       <B p={[w / 2 + 0.03, h / 2, 0]} s={[0.06, h, 0.27]} m={frame} />
       <B p={[0, h + 0.03, 0]} s={[w + 0.12, 0.06, 0.27]} m={frame} />
-      <group name={main ? undefined : "door-leaf"} position={[-w / 2, 0, 0.04]} rotation={[0, -open, 0]}>
+      <group ref={anchor} position={[0, 1.1, 0]} />
+      <group
+        ref={leaf}
+        name="door-leaf"
+        position={[-w / 2, 0, 0.04]}
+        rotation={[0, -open, 0]}
+        onClick={onTap}
+        onPointerOver={(e) => {
+          if (!interactive) return;
+          e.stopPropagation();
+          document.body.style.cursor = "pointer";
+        }}
+        onPointerOut={() => (document.body.style.cursor = "")}
+      >
         <B p={[w / 2, h / 2, 0]} s={[w - 0.01, h - 0.01, main ? 0.05 : 0.035]} m={M.wood(color)} />
         {main && <B p={[w / 2, h / 2, 0.028]} s={[w - 0.2, h - 0.3, 0.005]} m={M.wood("#5d4330")} />}
+        {main && <B p={[w / 2, h / 2, -0.028]} s={[w - 0.2, h - 0.3, 0.005]} m={M.wood("#5d4330")} />}
         <B p={[w - 0.08, 1.0, 0.035]} s={[0.12, 0.02, 0.025]} m={M.chrome()} />
         <B p={[w - 0.08, 1.0, -0.035]} s={[0.12, 0.02, 0.025]} m={M.chrome()} />
+        {/* smart lock: black glass keypad on both faces with a status LED */}
+        {main &&
+          [-1, 1].map((sd) => (
+            <group key={sd} position={[w - 0.08, 1.28, sd * 0.034]}>
+              <B p={[0, 0, 0]} s={[0.075, 0.2, 0.014]} r={0.006} m={M.blackGlass()} />
+              <B p={[0, 0.075, sd * 0.008]} s={[0.04, 0.008, 0.004]} m={M.led(led)} />
+              {Array.from({ length: 9 }, (_, i) => (
+                <B key={i} p={[((i % 3) - 1) * 0.02, -0.005 - Math.floor(i / 3) * 0.022, sd * 0.008]} s={[0.008, 0.008, 0.003]} m={M.led(locked ? "#9fb3c8" : "#7fe0a8")} />
+              ))}
+            </group>
+          ))}
       </group>
+      {interactive && (locked || (near && !isOpen)) && (
+        <Html position={[w / 2 - 0.1, 1.45, 0]} center zIndexRange={[7, 0]}>
+          <button className="walk-tag door-tag" onClick={() => activate(doorKey!)}>
+            {locked ? "🔒 Tap to unlock" : "Tap or press E to open"}
+          </button>
+        </Html>
+      )}
     </group>
   );
 }
@@ -704,19 +857,86 @@ export function SlidingDoor({ w, h = 2.3 }: { w: number; h?: number }) {
 }
 
 /** a pair of curtains framing a window of width w (on a wall facing +z) */
-export function Curtains({ w, h = 2.6, color = "#c9b294" }: { w: number; h?: number; color?: string }) {
+/**
+ * A pair of curtains framing a window of width w (on a wall facing +z). In the walkthrough, tap them or press E
+ * nearby to draw the drapes across the window (they glide and spread to cover it); again to open.
+ */
+export function Curtains({ w, h = 2.6, color = "#c9b294", cKey }: { w: number; h?: number; color?: string; cKey?: string }) {
   const m = M.fabric(color);
   const pw = Math.min(0.55, w * 0.2);
   const sw = Math.min(0.45, w * 0.14);
+  const walk = useExplorer((st) => st.view === "walk");
+  const drawn = useExplorer((st) => (cKey ? !!st.doorOpen[cKey] : false));
+  const interactive = walk && !!cKey;
+  const anchor = useRef<THREE.Group>(null);
+  const drapes = useRef<(THREE.Mesh | null)[]>([]);
+  const k = useRef({ t: 0, near: false });
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (!cKey || !anchor.current) return;
+    openables.set(cKey, { obj: anchor.current, kind: "curtain" });
+    return () => void openables.delete(cKey);
+  }, [cKey]);
+  const tmp = useMemo(() => new THREE.Vector3(), []);
+  const openX = w / 2 - pw / 2 + 0.16;
+  const closedW = w / 2 + 0.2; // each drape covers half the window plus overlap
+  useFrame(({ camera }, dt) => {
+    const st = k.current;
+    const target = interactive && drawn ? 1 : 0;
+    const d = target - st.t;
+    if (Math.abs(d) > 1e-3) {
+      st.t += Math.sign(d) * Math.min(Math.abs(d), Math.min(dt, 0.05) * 0.85); // ~1.2 s glide
+      const e = st.t * st.t * (3 - 2 * st.t);
+      drapes.current.forEach((g, i) => {
+        if (!g) return;
+        const sx = 1 + e * (closedW / pw - 1);
+        const side = i === 0 ? -1 : 1;
+        g.scale.x = sx;
+        // keep the outer edge pinned at the wall end; the inner edge travels to the middle
+        const outer = side * (openX + pw / 2);
+        g.position.x = outer - side * (pw * sx) / 2;
+      });
+    }
+    if (interactive && anchor.current) {
+      anchor.current.getWorldPosition(tmp);
+      const n = Math.hypot(camera.position.x - tmp.x, camera.position.z - tmp.z) < Math.max(2.4, w / 2 + 1) && Math.abs(camera.position.y - tmp.y) < 2;
+      if (n !== st.near) setNear((st.near = n));
+    }
+  });
+  const tap = (e: ThreeEvent<MouseEvent>) => {
+    if (!interactive || e.delta > 6) return;
+    e.stopPropagation();
+    activate(cKey!);
+  };
   return (
     <group>
+      <group ref={anchor} position={[0, 1.4, 0.3]} />
       <B p={[0, h + 0.04, 0.1]} s={[w + 0.4, 0.05, 0.14]} m={M.gypsum()} />
-      {[-1, 1].map((s) => (
-        <group key={s}>
-          <mesh geometry={curtainGeo(pw, h)} material={m} position={[s * (w / 2 - pw / 2 + 0.16), h / 2 + 0.02, 0.13]} />
-          <mesh geometry={curtainGeo(sw, h)} material={M.sheer()} position={[s * (w / 2 - pw - sw / 2 + 0.2), h / 2 + 0.02, 0.07]} />
+      {[-1, 1].map((sd, i) => (
+        <group key={sd}>
+          <mesh
+            ref={(el) => void (drapes.current[i] = el)}
+            geometry={curtainGeo(pw, h)}
+            material={m}
+            position={[sd * openX, h / 2 + 0.02, 0.13]}
+            onClick={tap}
+            onPointerOver={(e) => {
+              if (!interactive) return;
+              e.stopPropagation();
+              document.body.style.cursor = "pointer";
+            }}
+            onPointerOut={() => (document.body.style.cursor = "")}
+          />
+          <mesh geometry={curtainGeo(sw, h)} material={M.sheer()} position={[sd * (w / 2 - pw - sw / 2 + 0.2), h / 2 + 0.02, 0.07]} />
         </group>
       ))}
+      {interactive && near && (
+        <Html position={[0, 1.75, 0.3]} center zIndexRange={[7, 0]}>
+          <button className="walk-tag door-tag" onClick={() => activate(cKey!)}>
+            {drawn ? "Open curtains" : "Close curtains"} · E
+          </button>
+        </Html>
+      )}
     </group>
   );
 }
@@ -1097,13 +1317,58 @@ export function CafeTable({ chairs = 2 }: { chairs?: number }) {
  * Same props & footprint as the hand-built pieces above (which stay as the loading fallback).
  */
 
+/** warm greige velvet, to sit with the smoked-walnut and cream-marble finishes */
+const SOFA_VELVET = "#cdbb9f";
+
 export function Sofa(props: { len?: number; color?: string; accent?: string }) {
-  // hand-built: the scanned sofa read as dated next to the warm-modern finishes
-  return <SofaProc {...props} />;
+  const len = props.len ?? 2.2;
+  // Wayfair's scanned curved velvet sofa (2.2 × 1.0 m); short slots keep the hand-built loveseat
+  if (len < 1.7) return <SofaProc {...props} />;
+  return (
+    <group>
+      <Real id="GlamVelvetSofa" w={len} h={0.8} d={1.05} tint={{ fabric: SOFA_VELVET }} fallback={<SofaProc {...props} />} />
+      {/* scatter cushions */}
+      {/* one scatter cushion, leaning into the back */}
+      <B p={[-len * 0.18, 0.6, -0.2]} s={[0.42, 0.4, 0.12]} r={0.08} m={M.velvet(props.accent ?? "#b9774a")} rot={[-0.3, 0.15, 0.03]} />
+    </group>
+  );
 }
 
 export function CoffeeTable(props: { w?: number; d?: number }) {
-  return <Real id="modern_coffee_table_01" w={props.w ?? 1.1} h={0.45} d={props.d ?? 0.6} fallback={<CoffeeTableProc {...props} />} />;
+  // round marble-top table on a bent black-steel base (scanned), with a ceramic vase on it
+  const D = Math.min(0.9, Math.max(0.6, (props.w ?? 1.1) * 0.8));
+  return (
+    <group>
+      <Real id="coffee_table_round_01" w={D} h={0.42} d={D} fallback={<CoffeeTableProc {...props} />} />
+      <group position={[D * 0.18, 0.42, -D * 0.1]}>
+        <Real id="ceramic_vase_01" w={0.2} h={0.24} d={0.2} />
+      </group>
+    </group>
+  );
+}
+
+/** scanned leather-and-oak lounge chair (accent seat beside the sofa or in a bedroom corner) */
+export function AccentChair() {
+  return <Real id="modern_arm_chair_01" w={0.72} h={0.8} d={0.82} fallback={<LoungeChairProc />} />;
+}
+
+/** Wayfair velvet side chair, recoloured (dressing table / study seat) */
+export function VelvetChair({ color = "#b9774a" }: { color?: string }) {
+  return <Real id="SheenChair" w={0.62} h={0.7} d={0.56} tint={{ fabric: color, wood: "#3d2c22" }} fallback={<DiningChairProc fabric={color} />} />;
+}
+
+/** small decor on consoles and TV units */
+export function Decor({ w = 1 }: { w?: number }) {
+  return (
+    <group>
+      <group position={[-w * 0.32, 0, 0]}>
+        <Real id="ceramic_vase_03" w={0.16} h={0.22} d={0.16} />
+      </group>
+      <group position={[w * 0.3, 0, 0.02]} rotation={[0, -0.25, 0]}>
+        <Real id="standing_picture_frame_01" w={0.24} h={0.3} d={0.08} />
+      </group>
+    </group>
+  );
 }
 
 export function DiningChair(props: { fabric?: string }) {

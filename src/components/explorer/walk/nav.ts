@@ -301,11 +301,15 @@ export function planPath(nav: Nav, x: number, z: number, to: string, goal?: [num
   return gridRoute(nav, x, z, end[0], end[1]) ?? rough;
 }
 
-/** keep a walker of radius R out of the walls and furniture, and inside the unit */
+/**
+ * keep a walker of radius R out of the walls (and door leaves) and inside the unit.
+ * Furniture is deliberately NOT solid: the walker glides through sofas, plants and tables
+ * (the client asked for this); click-to-walk routes still steer round it via the grid.
+ */
 export function collide(nav: Nav, x: number, z: number, R = BODY_R): [number, number] {
   const half = WALL_T / 2;
   for (let pass = 0; pass < 2; pass++) {
-    for (const [x0, z0, x1, z1] of [...nav.obstacles, ...nav.leaves]) {
+    for (const [x0, z0, x1, z1] of nav.leaves) {
       const qx = Math.max(x0, Math.min(x1, x)), qz = Math.max(z0, Math.min(z1, z));
       const ex = x - qx, ez = z - qz, d = Math.hypot(ex, ez);
       if (d >= R) continue;

@@ -47,7 +47,7 @@ const STATUS: Record<Status, { label: string; cls: string }> = {
 
 const VIEWS: { id: ViewMode; label: string; hint: string }[] = [
   { id: "dollhouse", label: "Dollhouse", hint: "Drag to orbit · scroll to zoom" },
-  { id: "walk", label: "Walkthrough", hint: "W A S D / arrow keys to walk · drag to look · click the floor or a gold arrow · Shift to run" },
+  { id: "walk", label: "Walkthrough", hint: "W A S D to walk · drag to look · click the floor to move · E open / unlock doors & wardrobes · C curtains · Shift run · Esc exit" },
   { id: "balcony", label: "Balcony view", hint: "Drag to look around the real view from this floor" },
   { id: "outside", label: "Outside view", hint: "See where this home sits on the tower" },
 ];

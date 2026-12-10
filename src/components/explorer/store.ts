@@ -23,6 +23,13 @@ interface ExplorerState {
   walkRoom: string | null;
   walkPos: { x: number; z: number; yaw: number } | null;
   walkKeys: Record<string, boolean>;
+  /** walkthrough doors (keyed by doorway) and wardrobes (keyed by piece): true = open. Reset on every walk. */
+  doorOpen: Record<string, boolean>;
+  /** the flat's main door has a smart lock: locked when a walkthrough starts outside it */
+  mainLocked: boolean;
+  setDoor: (key: string, open: boolean) => void;
+  toggleDoor: (key: string) => void;
+  unlockMain: () => void;
   setWalk: (room: string | null, pos: { x: number; z: number; yaw: number } | null) => void;
   setWalkKey: (k: string, down: boolean) => void;
   camReal: [number, number];
@@ -59,6 +66,11 @@ export const useExplorer = create<ExplorerState>((set, get) => ({
   walkRoom: null,
   walkPos: null,
   walkKeys: {},
+  doorOpen: {},
+  mainLocked: true,
+  setDoor: (key, open) => set((st) => (st.doorOpen[key] === open ? st : { doorOpen: { ...st.doorOpen, [key]: open } })),
+  toggleDoor: (key) => set((st) => ({ doorOpen: { ...st.doorOpen, [key]: !st.doorOpen[key] } })),
+  unlockMain: () => set({ mainLocked: false }),
   setWalk: (walkRoom, walkPos) => set({ walkRoom, walkPos }),
   setWalkKey: (k, down) => set((st) => ({ walkKeys: { ...st.walkKeys, [k]: down } })),
   camReal: [0, 0],
@@ -71,7 +83,8 @@ export const useExplorer = create<ExplorerState>((set, get) => ({
   goTower: (id) => set({ level: "tower", towerId: id, floor: null, unitPos: null, view: "dollhouse", roomId: null, hoverTower: null }),
   goFloor: (f) => set({ level: "floor", floor: f, unitPos: null, view: "dollhouse", roomId: null, hoverFloor: null }),
   goUnit: (p) => set({ level: "unit", unitPos: p, view: "dollhouse", roomId: null, hoverUnit: null }),
-  setView: (view, roomId = null) => set({ view, roomId }),
+  // a fresh walkthrough starts with every door and wardrobe shut and the main door locked
+  setView: (view, roomId = null) => set(view === "walk" && get().view !== "walk" ? { view, roomId, doorOpen: {}, mainLocked: roomId === null } : { view, roomId }),
   setHoverTower: (hoverTower) => set({ hoverTower }),
   setHoverFloor: (hoverFloor) => set({ hoverFloor }),
   setHoverUnit: (hoverUnit) => set({ hoverUnit }),

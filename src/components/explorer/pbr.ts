@@ -16,7 +16,14 @@ export type PbrId =
   | "bark_brown_02"
   | "concrete_floor"
   | "granite_tile"
-  | "fabric_pattern_07";
+  | "fabric_pattern_07"
+  | "velour_velvet"
+  | "wool_boucle"
+  | "rough_linen"
+  | "leather_white"
+  | "white_oak_veneer"
+  | "smoked_walnut_veneer"
+  | "plank_flooring_04";
 
 export interface PbrSet {
   map: THREE.Texture;

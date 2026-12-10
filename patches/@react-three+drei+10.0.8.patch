@@ -1,8 +1,20 @@
 diff --git a/node_modules/@react-three/drei/web/Html.js b/node_modules/@react-three/drei/web/Html.js
-index 81d68b7..8b12a4c 100644
+index 81d68b7..1848bd1 100644
 --- a/node_modules/@react-three/drei/web/Html.js
 +++ b/node_modules/@react-three/drei/web/Html.js
-@@ -152,8 +152,9 @@ const Html = /* @__PURE__ */React.forwardRef(({
+@@ -140,7 +140,10 @@ const Html = /* @__PURE__ */React.forwardRef(({
+   }, [occlude]);
+   React.useLayoutEffect(() => {
+     if (group.current) {
+-      const currentRoot = root.current = ReactDOM.createRoot(el);
++      // a fresh host per mount: React 19 can't reuse a container whose previous root is still unmounting
++      const host = document.createElement('div');
++      el.appendChild(host);
++      const currentRoot = root.current = ReactDOM.createRoot(host);
+       scene.updateMatrixWorld();
+       if (transform) {
+         el.style.cssText = `position:absolute;top:0;left:0;pointer-events:none;overflow:hidden;`;
+@@ -152,8 +155,12 @@ const Html = /* @__PURE__ */React.forwardRef(({
          if (prepend) target.prepend(el);else target.appendChild(el);
        }
        return () => {
@@ -10,7 +22,10 @@ index 81d68b7..8b12a4c 100644
 -        currentRoot.unmount();
 +        if (target && el.parentNode === target) target.removeChild(el);
 +        // React 19: a root can't be unmounted synchronously while the parent tree is committing
-+        queueMicrotask(() => currentRoot.unmount());
++        setTimeout(() => {
++          currentRoot.unmount();
++          if (host.parentNode === el) el.removeChild(host);
++        }, 0);
        };
      }
    }, [target, transform]);

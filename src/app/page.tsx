@@ -249,6 +249,10 @@ export default function Home() {
           </p>
           <p>{PROJECT.credits.map(([k, v]) => `${k}: ${v}`).join(" · ")}</p>
         </div>
+        <p className="mx-auto max-w-7xl px-4 md:px-8 mt-4 text-white/30">
+          3D furniture: &ldquo;Glam Velvet Sofa&rdquo; and &ldquo;Sheen Chair&rdquo; by Wayfair LLC, CC BY 4.0 (Khronos glTF Sample Assets); scanned models &amp;
+          textures from Poly Haven, CC0.
+        </p>
       </footer>
     </main>
   );

@@ -393,7 +393,7 @@ function Bedroom({ r, s, night, ceiling, master, leafHere, walkin }: { r: Room; 
     else if (it.kind === "wardrobe")
       out.push(
         <Piece key={key} r={r} side={it.side} along={it.along} depth={0.6}>
-          <P.Wardrobe w={it.w} color={master ? "#5a3e2b" : "#6b4a33"} night={night} />
+          <P.Wardrobe w={it.w} color={master ? "#5a3e2b" : "#6b4a33"} night={night} wKey={`wr:${r.id}${it.along.toFixed(2)}`} />
         </Piece>,
       );
     else
@@ -1102,7 +1102,7 @@ export function Openings({ t, segs, night }: { t: UnitType; segs: Seg[]; night: 
         const mirror = doorHinge(info, a, b) !== naturalHinge;
         out.push(
           <group key={`${room.id}${sd}${a}`} position={pos} rotation={[0, ry, 0]} scale={mirror ? [-1, 1, 1] : 1}>
-            <P.Door w={w - 0.04} main={main} color={main ? "#2c221c" : "#3d3029"} open={main ? 1.2 : 1.53} />
+            <P.Door w={w - 0.04} main={main} color={main ? "#2c221c" : "#3d3029"} open={main ? 1.2 : 1.53} doorKey={`${t.id}:${room.id}${sd}${a.toFixed(2)}`} />
           </group>,
         );
       }
@@ -1113,7 +1113,7 @@ export function Openings({ t, segs, night }: { t: UnitType; segs: Seg[]; night: 
           const p = place(room, sd, (lo + hi) / 2, 0);
           out.push(
             <group key={`cur${room.id}${sd}`} position={[p.x, 0, p.z]} rotation={[0, p.ry, 0]}>
-              <P.Curtains w={hi - lo} color={room.kind === "master" ? "#d6cec3" : "#e9e3d9"} />
+              <P.Curtains w={hi - lo} color={room.kind === "master" ? "#d6cec3" : "#e9e3d9"} cKey={`cu:${t.id}:${room.id}${sd}`} />
             </group>,
           );
         }
