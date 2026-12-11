@@ -147,8 +147,9 @@ export function WalkController() {
   useEffect(() => {
     const s = st.current;
     const outside = useExplorer.getState().mainLocked;
-    s.x = nav.entry.x;
-    s.z = nav.entry.z - (outside ? 2.3 : 0);
+    // outside the front door = 2.3 m back from it, against the facing direction
+    s.x = nav.entry.x - (outside ? Math.sin(nav.entry.yaw) * 2.3 : 0);
+    s.z = nav.entry.z - (outside ? Math.cos(nav.entry.yaw) * 2.3 : 0);
     s.yaw = nav.entry.yaw;
     s.pitch = -0.06;
     s.vx = s.vz = 0;

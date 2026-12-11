@@ -645,19 +645,8 @@ export function Amenities({ night }: { night: boolean }): ReactNode {
       <Gazebo />
       <Mandir night={night} />
       <PetsPark />
-      {/* warm landscape lighting after dark (brochure night renders) */}
-      {night &&
-        ([
-          [AMENITY.pool.x - 8, 5, AMENITY.pool.z, 140, 26],
-          [AMENITY.pool.x + 10, 5, AMENITY.pool.z, 120, 22],
-          [AMENITY.club.x, 3.6, AMENITY.club.z, 90, 18],
-          [AMENITY.court.x, 7, AMENITY.court.z, 160, 24],
-          [AMENITY.turf.x, 7.5, AMENITY.turf.z, 160, 26],
-          [AMENITY.kids.x, 5, AMENITY.kids.z, 110, 20],
-          [AMENITY.party.x, 4, AMENITY.party.z, 90, 18],
-          [AMENITY.gazebo.x, 3, AMENITY.gazebo.z, 50, 12],
-          [AMENITY.temple.x, 3, AMENITY.temple.z + 5, 50, 12],
-        ] as [number, number, number, number, number][]).map(([x, y, z, i, dist], k) => <pointLight key={k} position={[x, y, z]} intensity={i} distance={dist} decay={1.6} color="#ffd9a6" />)}
+      {/* no extra lights after dark: adding lights at night recompiles every material (a long freeze on switching);
+          the lamp heads glow instead */}
       {/* lamps along the jogging track */}
       {[-80, -56, -30, -6].map((x) => (
         <group key={x}>

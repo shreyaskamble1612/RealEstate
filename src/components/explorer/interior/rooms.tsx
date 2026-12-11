@@ -1057,7 +1057,8 @@ export function leafSwingsInto(t: UnitType, room: Room, sd: Side, a: number, b: 
   return !(mine < theirs || (mine === theirs && room.id > other.id));
 }
 
-export function Openings({ t, segs, night }: { t: UnitType; segs: Seg[]; night: boolean }) {
+/** baked: the flat's curtains and balcony slider come from its Blender openings instead (BakedOpenings) */
+export function Openings({ t, segs, night, baked = false }: { t: UnitType; segs: Seg[]; night: boolean; baked?: boolean }) {
   const out: React.ReactNode[] = [];
   for (const room of t.rooms) {
     if (room.kind === "balcony") continue;
@@ -1074,6 +1075,7 @@ export function Openings({ t, segs, night }: { t: UnitType; segs: Seg[]; night: 
         // open-plan connection: no door leaf
         if (other && isOpenPair(t, room.id, other.id)) continue;
         if (other?.kind === "balcony") {
+          if (baked) continue;
           out.push(
             <group key={`${room.id}${sd}${a}`} position={pos} rotation={[0, ry, 0]}>
               <P.SlidingDoor w={w} />
@@ -1107,7 +1109,7 @@ export function Openings({ t, segs, night }: { t: UnitType; segs: Seg[]; night: 
         );
       }
       // curtains across each glazed wall of living rooms, bedrooms and cabins
-      if (["living", "bedroom", "master", "cabin", "conference"].includes(room.kind) && info.glass.length) {
+      if (!baked && ["living", "bedroom", "master", "cabin", "conference"].includes(room.kind) && info.glass.length) {
         const lo = Math.min(...info.glass.map((g) => g[0])), hi = Math.max(...info.glass.map((g) => g[1]));
         if (hi - lo > 0.8) {
           const p = place(room, sd, (lo + hi) / 2, 0);

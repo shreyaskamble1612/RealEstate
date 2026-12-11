@@ -59,7 +59,8 @@ export function buildNav(t: UnitType, party: { left: boolean; right: boolean }):
         const x = sd[0] === "z" ? c : edge, z = sd[0] === "z" ? edge : c;
         if (!other) {
           // the front door from the common corridor: arrive just inside, facing in
-          if (!entry || room.kind === "foyer") entry = { x, z: z + 0.9, yaw: 0 };
+          // facing in (forward is (sin yaw, cos yaw)); the outward normal of this side is (nx, nz)
+          if (!entry || room.kind === "foyer") entry = { x: x - nx * 0.9, z: z - nz * 0.9, yaw: Math.atan2(-nx, -nz) };
           continue;
         }
         if (links.some((l) => Math.abs(l.x - x) < 0.05 && Math.abs(l.z - z) < 0.05)) continue;

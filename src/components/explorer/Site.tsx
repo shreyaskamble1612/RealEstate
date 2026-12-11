@@ -1,4 +1,5 @@
 "use client";
+import { StaticBatch } from "./batch";
 import { useMemo } from "react";
 import { Html } from "@react-three/drei";
 import { TOWERS, HOTSPOTS, plateSize } from "@/data/project";
@@ -85,6 +86,8 @@ export function Site({ night, time }: { night: boolean; time: "day" | "sunset" |
     <group>
 
 
+      {/* everything that never moves is merged into a few meshes per 100 m chunk */}
+      <StaticBatch cell={100}>
       {/* plot base: lush lawn */}
       <mesh geometry={boxGeo} material={real("leafy_grass", 3, "#b4cc8e")} position={[(PLOT.x0 + PLOT.x1) / 2, 0.05, (PLOT.z0 + PLOT.z1) / 2]} scale={[PLOT.x1 - PLOT.x0, 0.1, PLOT.z1 - PLOT.z0]} receiveShadow />
       {/* commercial forecourt & parking to the road */}
@@ -117,6 +120,7 @@ export function Site({ night, time }: { night: boolean; time: "day" | "sunset" |
       <LawnCafe />
       <CampusLamps night={night} />
       <World night={night} time={time} />
+      </StaticBatch>
 
       {/* pins stay mounted and are only hidden: unmounting drei <Html> roots mid-render throws React errors */}
       {HOTSPOTS.map((a) => (

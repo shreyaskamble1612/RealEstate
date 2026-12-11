@@ -283,7 +283,38 @@ function Part({ geo, material, items, colors, shadow }: { geo: THREE.BufferGeome
   return <instancedMesh ref={ref} args={[geo, material, items.length]} castShadow={shadow} receiveShadow />;
 }
 
+/**
+ * Trees are split into a 3 x 3 grid of chunks: an instanced mesh is culled only as a whole, so one mesh for
+ * every tree in town means drawing the trees behind the camera too. Chunked, only the ones in view are drawn.
+ */
+function chunked(trees: TreeInst[], n = 3): TreeInst[][] {
+  if (trees.length < 200) return [trees];
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const t of trees) {
+    x0 = Math.min(x0, t.x); x1 = Math.max(x1, t.x);
+    z0 = Math.min(z0, t.z); z1 = Math.max(z1, t.z);
+  }
+  const cells: TreeInst[][] = Array.from({ length: n * n }, () => []);
+  for (const t of trees) {
+    const i = Math.min(n - 1, Math.floor(((t.x - x0) / (x1 - x0 || 1)) * n));
+    const j = Math.min(n - 1, Math.floor(((t.z - z0) / (z1 - z0 || 1)) * n));
+    cells[i * n + j].push(t);
+  }
+  return cells.filter((c) => c.length);
+}
+
 export function Forest({ trees, shadow = false, far = false }: { trees: TreeInst[]; shadow?: boolean; far?: boolean }) {
+  const parts = useMemo(() => chunked(trees), [trees]);
+  return (
+    <>
+      {parts.map((p, i) => (
+        <ForestChunk key={i} trees={p} shadow={shadow} far={far} />
+      ))}
+    </>
+  );
+}
+
+function ForestChunk({ trees, shadow = false, far = false }: { trees: TreeInst[]; shadow?: boolean; far?: boolean }) {
   const groups = useMemo(() => {
     const out = new Map<Species, TreeInst[]>();
     for (const t of trees) {

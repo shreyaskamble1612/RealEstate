@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, useEffect, useRef } from "react";
+import { Component, Suspense, useEffect, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 import { Canvas, useThree, useFrame } from "@react-three/fiber";
 import { realBearingOfModelDir, toReal } from "./world/geo";
@@ -13,6 +13,7 @@ import { Tower } from "./Tower";
 import { Site } from "./Site";
 import { WalkController } from "./walk/WalkController";
 import { livingRoom, mainBalcony, roomCenter } from "./layout";
+import { useInsideBaked } from "./BakedInterior";
 
 const SUN = {
   day: { pos: [180, 230, 160] as [number, number, number], intensity: 3.2, ambient: 0.02, hemi: 0.12, env: 0.9 },
@@ -127,7 +128,7 @@ function CameraRig() {
     }
   }, [level, towerId, floor, unitPos, view, roomId, preset]);
 
-  // in walkthrough the first-person WalkController drives the camera
+  // in walkthrough the first-person WalkController drives the camera 
   if (level === "unit" && view === "walk") return <WalkController />;
   return <CameraControls ref={ref} makeDefault />;
 }
@@ -157,18 +158,60 @@ function ShadowThrottle() {
   }, [gl, time, level, towerId, floor, unitPos]);
   useFrame(() => {
     frames.current++;
-    // a few quick refreshes while models stream in, then once a second
-    if (frames.current < 120 ? frames.current % 10 === 0 : frames.current % 60 === 0) gl.shadowMap.needsUpdate = true;
+    // a few quick refreshes while models stream in, then once a second for the moving traffic.
+    // Inside a flat the street is far below, so after the furniture has settled the shadows stay put.
+    const inside = level === "unit";
+    if (frames.current < 240 ? frames.current % 15 === 0 : !inside && frames.current % 60 === 0) gl.shadowMap.needsUpdate = true;
   });
   return null;
 }
 
+/**
+ * N8AO notices the glass in the scene and switches to "transparency aware" mode, which re-renders the whole
+ * scene twice more every frame just for the glass panes (about half of all the frame's CPU time). AO behind
+ * glass is invisible at these sizes, so keep it in plain opaque mode.
+ */
+const opaqueAO = (p: unknown) => {
+  const ao = p as { autoDetectTransparency: boolean; configuration: { transparencyAware: boolean } } | null;
+  if (!ao) return;
+  ao.autoDetectTransparency = false;
+  ao.configuration.transparencyAware = false;
+};
+
+/** dev only: exposes the renderer so draw calls / triangles can be measured from a script */
+function DevStats() {
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "production") Object.assign(window, { __gl: gl, __scene: scene });
+  }, [gl, scene]);
+  return null;
+}
+
 /** load all three skies up front so switching day / sunset / night never has to wait */
+/** the other skies download later, so they don't compete with the first view (16 MB of HDRIs) */
 function PreloadSkies() {
   useEffect(() => {
-    for (const t of ["day", "sunset", "night"]) useEnvironment.preload({ files: `/assets/hdri/${t}.hdr` });
+    const id = window.setTimeout(() => {
+      for (const t of ["day", "sunset", "night"]) useEnvironment.preload({ files: `/assets/hdri/${t}.hdr` });
+    }, 20000);
+    return () => window.clearTimeout(id);
   }, []);
   return null;
+}
+
+/** a sky that fails to download must not take the whole 3D view down: fall back to a flat sky colour */
+class SkyGuard extends Component<{ children: ReactNode; fallback: ReactNode; resetKey: string }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidUpdate(prev: { resetKey: string }) {
+    if (prev.resetKey !== this.props.resetKey && this.state.failed) this.setState({ failed: false });
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
 }
 
 export default function Scene() {
@@ -180,6 +223,9 @@ export default function Scene() {
   const indoor = level === "unit";
   // full quality always (the slowdown was CPU-side, so dropping resolution/effects only blurred the image)
   const quality = 2 as number;
+  // inside a Blender-baked flat the light and colour are already finished: no AO (it is baked, and the AO pass is
+  // the most expensive step) and a neutral tone curve that keeps the baked colours as rendered
+  const baked = useInsideBaked();
 
   return (
     <Canvas
@@ -190,9 +236,11 @@ export default function Scene() {
       onPointerMissed={() => useExplorer.getState().setHoverTower(null)}
     >
       <ShadowThrottle />
+      <DevStats />
       <PreloadSkies />
       {/* the sky loads in its own boundary: if it isn't ready yet, only the sky waits.
           Without it the whole scene (camera + walkthrough) remounts and jumps back to the start. */}
+      <SkyGuard resetKey={time} fallback={<color attach="background" args={[night ? "#0a0f1d" : time === "sunset" ? "#e9b48f" : "#bcd3ea"]} />}>
       <Suspense fallback={null}>
         {night ? (
         <>
@@ -209,6 +257,7 @@ export default function Scene() {
       {/* photographic sky HDRIs (Poly Haven, CC0) light every surface with real sky colour */}
         <Environment key={time} files={`/assets/hdri/${time}.hdr`} environmentIntensity={indoor ? sun.env * 0.45 : sun.env} />
       </Suspense>
+      </SkyGuard>
       {indoor && <ambientLight intensity={night ? 0.35 : 0.75} color="#fff0de" />}
       {indoor && <hemisphereLight args={["#fff6ea", "#e9dccb", night ? 0.25 : 0.55]} />}
       <ambientLight intensity={sun.ambient} />
@@ -236,13 +285,20 @@ export default function Scene() {
       <HeadingTracker />
       {/* camera-like finishing: ambient occlusion in corners/contacts, gentle highlight bloom, filmic tone curve */}
       {/* camera-like finishing. Full: AO + bloom; medium: bloom only; low: no post at all (renderer tone-maps) */}
-      {quality >= 2 && (
+      {quality >= 2 && baked && (
+        <EffectComposer key="baked" multisampling={0} enableNormalPass={false}>
+          <Bloom mipmapBlur intensity={night ? 0.7 : 0.18} luminanceThreshold={night ? 0.7 : 1.1} luminanceSmoothing={0.2} />
+          <ToneMapping mode={ToneMappingMode.NEUTRAL} />
+          <SMAA />
+        </EffectComposer>
+      )}
+      {quality >= 2 && !baked && (
         <EffectComposer key="hi" multisampling={0} enableNormalPass={false}>
           {/* indoors: a room-scale radius at full resolution. The town-scale half-res AO crawled and shimmered on the walls of narrow passages as you walked. */}
           {indoor ? (
-            <N8AO aoRadius={0.6} distanceFalloff={0.6} intensity={night ? 1.0 : 1.6} quality="medium" />
+            <N8AO ref={opaqueAO} aoRadius={0.6} distanceFalloff={0.6} intensity={night ? 1.0 : 1.6} quality="medium" />
           ) : (
-            <N8AO aoRadius={2.2} distanceFalloff={1.2} intensity={night ? 1.2 : 2.2} quality="performance" halfRes />
+            <N8AO ref={opaqueAO} aoRadius={2.2} distanceFalloff={1.2} intensity={night ? 1.2 : 2.2} quality="performance" halfRes />
           )}
           <Bloom mipmapBlur intensity={night ? 0.9 : 0.25} luminanceThreshold={night ? 0.6 : 1.1} luminanceSmoothing={0.2} />
           <HueSaturation saturation={night ? 0 : 0.08} />

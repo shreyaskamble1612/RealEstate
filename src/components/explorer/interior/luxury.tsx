@@ -113,7 +113,8 @@ export function ArcLamp({ night, reach = 0.9 }: { night: boolean; reach?: number
       <Tor p={[0, 1.8, reach / 2]} R={reach / 2} t={0.013} m={M.brass()} rot={[0, Math.PI / 2, 0]} arc={Math.PI} />
       <Cy p={[0, 1.7, reach]} rt={0.09} rb={0.2} h={0.2} m={M.brass()} open />
       <Sp p={[0, 1.62, reach]} r={0.05} m={M.lamp(night)} />
-      {night && <pointLight position={[0, 1.4, reach]} intensity={2.5} distance={4} decay={2} color="#ffcf90" />}
+      {/* always mounted (off by day): a light appearing at night would recompile every material */}
+      <pointLight position={[0, 1.4, reach]} intensity={night ? 2.5 : 0} distance={4} decay={2} color="#ffcf90" />
     </group>
   );
 }

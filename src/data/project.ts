@@ -63,7 +63,8 @@ export interface UnitType {
     /** pairs with no wall between them (open plan) */
     open: [string, string][];
     /** room whose corridor-side (z0) edge holds the front door, and where along it */
-    entry: { room: string; at?: number };
+    /** front door: on `side` of `room` (default z0, the corridor side), centred at `at` along that side */
+    entry: { room: string; at?: number; side?: "z0" | "z1" | "x0" | "x1" };
     /** ducts / shafts / wardrobe recesses: solid walls, not walkable */
     voids: { x: number; z: number; w: number; d: number }[];
     /** source of the plan, shown in the UI */
@@ -98,7 +99,7 @@ function traced(o: {
   doors: [string, string, number?][];
   open: [string, string][];
   /** `at`: pixel along the entrance edge (an x pixel, or a y pixel when `turn`) */
-  entry: { room: string; at?: number };
+  entry: { room: string; at?: number; side?: "z0" | "z1" | "x0" | "x1" };
   source: string;
 }) {
   const s = 0.3048 / o.pxPerFt;
@@ -133,7 +134,12 @@ function traced(o: {
     plan: {
       doors: o.doors.map(([a, b, v]) => [a, b, along(a, b, v)] as [string, string, number?]),
       open: o.open,
-      entry: { room: o.entry.room, at: o.entry.at === undefined ? undefined : o.turn ? lx(0, o.entry.at) : lx(o.entry.at, 0) },
+      entry: {
+        room: o.entry.room,
+        side: o.entry.side,
+        // on the corridor side `at` is an x pixel; on a side wall (x0/x1) it is a y pixel
+        at: o.entry.at === undefined ? undefined : o.entry.side === "x0" || o.entry.side === "x1" ? lz(0, o.entry.at) : o.turn ? lx(0, o.entry.at) : lx(o.entry.at, 0),
+      },
       voids: o.voids.map(rect),
       source: o.source,
     },
@@ -181,49 +187,42 @@ const PLAN_2BHK = traced({
 
 /** C Tower, 2 series: flats 102, 202, 502, 602, 902, 1002, 1302 & 1402 */
 const PLAN_3BHK = traced({
-  source: "C Tower typical floor plan, 2 series (amgoc.in)",
+  source: "C Tower typical floor plan, 2 series (amgoc.in); rooms and doors from the Blender trace (blender-tour/c-3bhk)",
   pxPerFt: 32.8,
   flip: false,
   rooms: [
-    ["foy", "Entrance Lobby", "foyer", [210, 85, 390, 265]],
-    ["liv", "Living", "living", [40, 265, 390, 785]],
-    ["din", "Dining", "dining", [390, 265, 690, 555]],
-    ["kit", "Kitchen", "kitchen", [390, 555, 690, 830]],
-    ["ut", "Utility", "utility", [390, 830, 690, 985]],
-    ["bal", "Balcony", "balcony", [40, 785, 390, 995]],
-    ["wash", "Wash Area", "passage", [690, 265, 815, 440]],
-    ["ct", "Common Toilet", "bath", [815, 265, 1040, 440]],
-    ["psg", "Passage", "passage", [690, 440, 1230, 555]],
-    ["bed2", "Bedroom 2", "bedroom", [690, 555, 1040, 905]],
-    ["bed3", "Bedroom 3", "bedroom", [1215, 90, 1610, 440]],
-    ["wd3", "Bedroom 3 Wardrobe", "walkin", [1120, 305, 1215, 440]],
-    ["tl3", "Bedroom 3 Toilet", "bath", [1040, 45, 1215, 305]],
-    ["mbr", "Master Bedroom", "master", [1230, 440, 1610, 905]],
-    ["dr", "Master Dressing", "walkin", [1040, 555, 1230, 685]],
-    ["tlm", "Master Toilet", "bath", [1040, 685, 1230, 905]],
+    ["foy", "Entrance Lobby", "foyer", [215.3, 84.4, 388.2, 259.1]],
+    ["liv", "Living", "living", [33.1, 259.1, 388.2, 787.4]],
+    ["bal", "Balcony", "balcony", [33.1, 787.4, 388.2, 999.5]],
+    ["din", "Dining", "dining", [388.2, 259.1, 690.3, 553.4]],
+    ["kit", "Kitchen", "kitchen", [388.2, 553.4, 690.3, 832.1]],
+    ["ut", "Utility", "utility", [388.2, 832.1, 690.3, 997.4]],
+    ["wash", "Wash Area", "passage", [690.3, 259.1, 811.2, 432.8]],
+    ["ct", "Common Toilet", "bath", [811.2, 259.1, 1037.6, 432.8]],
+    ["psg", "Passage", "passage", [690.3, 432.8, 1234.2, 561.7]],
+    ["tl3", "Bedroom 3 Toilet", "bath", [1037.6, 36.6, 1218.8, 311.1]],
+    ["wd3", "Bedroom 3 Wardrobe", "walkin", [1108.6, 311.1, 1218.8, 432.8]],
+    ["bed3", "Bedroom 3", "bedroom", [1218.8, 82.3, 1617.1, 432.8]],
+    ["mbr", "Master Bedroom", "master", [1234.2, 432.8, 1617.1, 903.8]],
+    ["dr", "Master Dressing", "walkin", [1037.6, 561.7, 1234.2, 677.1]],
+    ["tlm", "Master Toilet", "bath", [1037.6, 677.1, 1234.2, 904.9]],
+    ["mbay", "Master Bay", "master", [1234.2, 903.8, 1445.2, 985]],
+    ["bed2", "Bedroom 2", "bedroom", [690.3, 561.7, 1037.6, 909]],
+    ["b2bay", "Bedroom 2 Bay", "bedroom", [690.3, 909, 860.6, 981.8]],
   ],
-  voids: [[1040, 305, 1120, 440]],
+  voids: [[1037.6, 311.1, 1108.6, 432.8]],
   doors: [
-    ["ct", "psg", 860],
-    ["wd3", "psg", 1168],
-    ["bed2", "psg", 770],
-    ["mbr", "psg", 497],
-    ["tl3", "bed3", 240],
-    ["tlm", "mbr", 790],
-    ["ut", "kit", 545],
-    ["liv", "bal"],
+    ["kit", "ut", 515.3],
+    ["wash", "ct", 388.6],
+    ["tl3", "bed3", 132.7],
+    ["wd3", "psg", 1156],
+    ["dr", "psg", 1156],
+    ["tlm", "mbr", 852.4],
+    ["bed2", "psg", 744.8],
+    ["liv", "bal", 212.2],
   ],
-  open: [
-    ["foy", "liv"],
-    ["liv", "din"],
-    ["din", "kit"],
-    ["din", "wash"],
-    ["din", "psg"],
-    ["wash", "psg"],
-    ["wd3", "bed3"],
-    ["dr", "mbr"],
-  ],
-  entry: { room: "foy", at: 300 },
+  open: [["foy", "liv"], ["liv", "din"], ["din", "kit"], ["din", "psg"], ["wash", "psg"], ["wd3", "bed3"], ["dr", "mbr"], ["mbay", "mbr"], ["b2bay", "bed2"]],
+  entry: { room: "foy", side: "x0", at: 193.6 },
 });
 
 /** B Tower, 4 series: flats 101, 201, 501, 601, 901, 1001, 1301 & 1401 */

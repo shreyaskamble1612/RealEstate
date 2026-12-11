@@ -7,7 +7,6 @@ import { boxGeo, cylGeo, mat, real } from "../materials";
 import { pbr } from "../pbr";
 import { rng, fbm, smoothstep } from "./noise";
 import { waterNormals, cloudSprite } from "./maps";
-import { Forest } from "./trees";
 import { Html } from "@react-three/drei";
 import { world, hillsReal, lakePoint, STADIUM, STEP, type Run } from "./layout";
 import { LAKES, LANDMARKS, NALA, toModel, toReal, zoneAt, realBearingOfModelDir } from "./geo";
@@ -774,8 +773,7 @@ export function World({ night, time }: { night: boolean; time: "day" | "sunset" 
       <City night={night} />
       <Stadium />
       <Traffic />
-      <Forest trees={w.nearTrees} shadow />
-      <Forest trees={w.trees} far />
+      {/* trees removed: they were the heaviest part of the scene */}
       {time !== "night" && <Clouds />}
       <Labels />
     </group>

@@ -21,6 +21,7 @@ import {
 import { useExplorer } from "./store";
 import { boxGeo, mat, realTri } from "./materials";
 import { UnitInterior } from "./UnitInterior";
+import { StaticBatch } from "./batch";
 import { WALL_H } from "./layout";
 import { residentialFacade, commercialGlass, storefront, textTexture } from "./textures";
 
@@ -244,7 +245,6 @@ function ResidentialFrame({ t, upTo, night }: { t: TowerT; upTo: number; night: 
       {items.map((it, i) => (
         <mesh key={i} geometry={boxGeo} material={it.m} position={[it.p[0], cy, it.p[2]]} scale={[it.s[0], h, it.s[2]]} castShadow />
       ))}
-      {night && <pointLight position={[0, t.lobbyHeight / 2, plateSize(t).d / 2 + 4]} intensity={60} distance={30} color="#ffcf8a" />}
     </group>
   );
 }
@@ -607,7 +607,7 @@ function FloorPlate({ t, f, night, showLabels, activePos }: { t: TowerT; f: numb
         const furnished = level === "floor" || active;
         return (
           <group key={u.id}>
-            <UnitInterior unit={u} furnished={furnished} detail={active || !u.type.commercial} ceiling={isWalk && active} night={night} highlightRoom={active && level === "unit" && view === "dollhouse" ? roomId : null} />
+            <UnitInterior unit={u} furnished={furnished} detail={active || !u.type.commercial} ceiling={isWalk && active} night={night} highlightRoom={active && level === "unit" && view === "dollhouse" ? roomId : null} baked={isWalk && active} />
             {level === "floor" && (
               <group position={[t.x + o.x, y, t.z + o.z]} rotation={[0, o.rot, 0]} scale={[o.m, 1, 1]}>
                 <mesh
@@ -720,6 +720,8 @@ export function Tower({ t, night }: { t: TowerT; night: boolean }) {
   return (
     <group>
       <group onPointerMove={onMove} onPointerOut={onOut} onClick={onClick}>
+        {/* the shell is merged per material; checked often so a hover highlight shows straight away */}
+        <StaticBatch every={0.1} quiet={0.35}>
         {commercial ? (
           <CommercialBuilding t={t} night={night} cut={cut} showAbove={showAbove} hoverFloor={hoverFloor} towerLevel={towerLevel} dimAll={dimOthers} hoveredWhole={hoveredWhole} />
         ) : (
@@ -734,6 +736,7 @@ export function Tower({ t, night }: { t: TowerT; night: boolean }) {
             {(cut === null || showAbove) && <ResidentialCrown t={t} night={night} />}
           </>
         )}
+        </StaticBatch>
       </group>
       {cut !== null && <FloorPlate t={t} f={cut} night={night} showLabels={level === "floor"} activePos={unitPos} />}
 

@@ -1,5 +1,5 @@
 "use client";
-import { useMemo } from "react";
+import { Suspense, useEffect, useMemo } from "react";
 import * as THREE from "three";
 import type { Unit, RoomKind } from "@/data/project";
 import { unitOffset, floorBaseY, partyWalls } from "@/data/project";
@@ -8,6 +8,10 @@ import { furnish } from "./furniture";
 import { mat, glassMat, railGlassMat, boxGeo, cylGeo, sphGeo, FLOOR_COLORS } from "./materials";
 import { tiled } from "./interior/kit";
 import { RoomFurniture, Openings } from "./interior/rooms";
+import { StaticBatch } from "./batch";
+import { BakedInterior, BakedObstacles, BakedShell, RoomHighlight } from "./BakedInterior";
+import { bakedFor, type BakedFlat } from "../tour/tours";
+import * as P from "./interior/pieces";
 
 interface Props {
   unit: Unit;
@@ -17,6 +21,8 @@ interface Props {
   ceiling?: boolean;
   night?: boolean;
   highlightRoom?: string | null;
+  /** the selected flat: use its Blender-built interior if its type has one */
+  baked?: boolean;
 }
 
 const WALL = "#e8dccb"; // warm beige emulsion, as in the reference interiors
@@ -45,7 +51,56 @@ function WallPiece({ x, z, len, alongX, y, h, material }: { x: number; z: number
   return <mesh geometry={boxGeo} material={material} position={[x, y + h / 2, z]} scale={alongX ? [len, h, WALL_T] : [WALL_T, h, len]} />;
 }
 
-export function UnitInterior({ unit, furnished = true, detail = true, ceiling = false, night = false, highlightRoom }: Props) {
+export function UnitInterior(props: Props) {
+  const { unit, furnished = true, detail = true, ceiling = false, night = false, highlightRoom, baked } = props;
+  const flat = baked && furnished && detail ? bakedFor(unit.type.id) : null;
+  if (!flat) return <CodedInterior {...props} />;
+  const t = unit.type;
+  const party = partyWalls(unit.tower, unit.pos);
+  const segs = computeWalls(t, party);
+  const o = unitOffset(unit.tower, unit.pos);
+  const base = floorBaseY(unit.tower, unit.floor);
+  const y = base < 0.2 ? base + 0.12 : base;
+  const hl = highlightRoom ? t.rooms.find((r) => r.id === highlightRoom) : null;
+  return (
+    <group name={`interior-${unit.id}`} position={[unit.tower.x + o.x, y, unit.tower.z + o.z]} rotation={[0, o.rot, 0]} scale={[o.m, 1, 1]}>
+      <BakedShell.Provider value={true}>
+        {/* each part waits for its own files, so one slow download never holds back the rest */}
+        <Suspense fallback={<DevNote m="shell loading" />}>
+          <BakedInterior flat={flat} ceiling={ceiling} />
+        </Suspense>
+        {/* rooms Blender hasn't furnished keep their coded furniture; the walkthrough reads these boxes */}
+        <group name="furniture">
+          <Suspense fallback={<DevNote m="furniture loading" />}>
+            {t.rooms
+              .filter((r) => !flat.furnishedRooms.includes(r.id))
+              .map((r) => (
+                <RoomFurniture key={r.id} t={t} room={r} segs={segs} night={night} ceiling={ceiling} />
+              ))}
+          </Suspense>
+          <BakedObstacles flat={flat} />
+        </group>
+        {/* interactive doors, balcony slider and curtains */}
+        <Suspense fallback={<DevNote m="openings loading" />}>
+          <Openings t={t} segs={segs} night={night} baked />
+          <BakedOpenings flat={flat} typeId={t.id} />
+        </Suspense>
+        {hl && <RoomHighlight r={hl} />}
+        {/* light for the coded pieces (the baked ones carry their own) */}
+        <hemisphereLight args={["#ffe2bd", "#7a5a3e", night ? 0.55 : 0.5]} />
+      </BakedShell.Provider>
+    </group>
+  );
+}
+
+function DevNote({ m }: { m: string }) {
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "production") console.log("[baked]", m);
+  }, [m]);
+  return null;
+}
+
+function CodedInterior({ unit, furnished = true, detail = true, ceiling = false, night = false, highlightRoom }: Props) {
   const t = unit.type;
   const party = partyWalls(unit.tower, unit.pos);
   const segs = useMemo(() => computeWalls(t, party), [t, party.left, party.right]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -60,6 +115,7 @@ export function UnitInterior({ unit, furnished = true, detail = true, ceiling = 
 
   return (
     <group name={`interior-${unit.id}`} position={[unit.tower.x + o.x, y, unit.tower.z + o.z]} rotation={[0, o.rot, 0]} scale={[o.m, 1, 1]}>
+      <StaticBatch>
       {/* floors */}
       {t.rooms.map((r) => {
         const finish = FLOOR_FINISH[r.kind];
@@ -140,6 +196,24 @@ export function UnitInterior({ unit, furnished = true, detail = true, ceiling = 
       {ceiling && <pointLight position={[t.width / 2, 2.5, t.depth / 2]} intensity={night ? 10 : 3} distance={14} color="#ffe2b8" />}
       {/* inside the flat: a warm fill so walls and wood read honey-toned, like lamp-lit show flats */}
       {ceiling && <hemisphereLight args={["#ffe2bd", "#7a5a3e", night ? 0.55 : 0.4]} />}
+      </StaticBatch>
     </group>
+  );
+}
+
+/** curtains and the balcony slider on the flat's real (Blender) windows; C or tap toggles the curtains as before */
+function BakedOpenings({ flat, typeId }: { flat: BakedFlat; typeId: string }) {
+  const s = flat.slider;
+  return (
+    <>
+      {flat.curtains.map((c, i) => (
+        <group key={i} position={[c.x, 0, c.z]} rotation={[0, c.ry, 0]}>
+          <P.Curtains w={c.w} h={2.55} color={c.room === "mbr" ? "#e4ddd2" : "#efeae2"} cKey={`cu:${typeId}:${c.room}${i}`} />
+        </group>
+      ))}
+      <group position={[s.x, 0, s.z]} rotation={[0, s.ry, 0]}>
+        <P.SlidingDoor w={s.w} h={s.h} />
+      </group>
+    </>
   );
 }

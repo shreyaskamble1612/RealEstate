@@ -281,7 +281,11 @@ export default function Explorer() {
         s.goFloor(Number(f));
         const p = Number(q.get("unit"));
         const tt = TOWERS.find((t) => t.id === tw)!;
-        if (p >= 1 && p <= unitCount(tt)) s.goUnit(p);
+        if (p >= 1 && p <= unitCount(tt)) {
+          s.goUnit(p);
+          // share links (/tour/<id>) open straight into the walkthrough
+          if (q.get("view") === "walk") useExplorer.getState().setView("walk");
+        }
       }
     }
     const onKey = (e: KeyboardEvent) => {

@@ -56,6 +56,13 @@ export function FloorPlan2D({
       {type.plan?.entry && (() => {
         const e = type.rooms.find((q) => q.id === type.plan!.entry.room);
         if (!e) return null;
+        const side = type.plan!.entry.side ?? "z0";
+        if (side === "x0" || side === "x1") {
+          const z = type.plan!.entry.at ?? e.z + e.d / 2;
+          const x = side === "x0" ? e.x : e.x + e.w;
+          const s = side === "x0" ? -1 : 1;
+          return <path d={`M${x + s * 0.45} ${z - 0.35} L${x + s * 0.45} ${z + 0.35} L${x + s * 0.05} ${z} Z`} fill="#c8962e" />;
+        }
         const x = type.plan!.entry.at ?? e.x + e.w / 2;
         return <path d={`M${x - 0.35} ${e.z - 0.45} L${x + 0.35} ${e.z - 0.45} L${x} ${e.z - 0.05} Z`} fill="#c8962e" />;
       })()}

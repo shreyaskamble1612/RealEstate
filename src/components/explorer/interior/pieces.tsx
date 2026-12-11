@@ -4,8 +4,10 @@
  * so it can be pushed against any wall with <At>.
  */
 import * as THREE from "three";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { BakedShell } from "../BakedInterior";
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
+import { DYNAMIC } from "../batch";
 import { Html } from "@react-three/drei";
 import { useExplorer } from "../store";
 import { activate, openables } from "./doors";
@@ -257,7 +259,7 @@ function Shutter({ hingeX, side, pw, open, children }: { hingeX: number; side: 1
     g.current.rotation.y = -side * a.current;
   });
   return (
-    <group ref={g} position={[hingeX, 0, 0.3]}>
+    <group ref={g} position={[hingeX, 0, 0.3]} userData={DYNAMIC}>
       <group position={[side * (pw / 2), 0, -0.3]}>{children}</group>
     </group>
   );
@@ -717,6 +719,7 @@ function PottedPlantProc({ kind = "bushy", size = 1, p = [0, 0, 0], pot = "ceram
  */
 export function Door({ w = 0.9, h = 2.1, open = 1.4, color = "#3d3029", main = false, doorKey }: { w?: number; h?: number; open?: number; color?: string; main?: boolean; doorKey?: string }) {
   const frame = M.wood("#3f2c20");
+  const bakedShell = useContext(BakedShell);
   const leaf = useRef<THREE.Group>(null);
   const anchor = useRef<THREE.Group>(null);
   const k = useRef({ a: open, near: false, was: false });
@@ -766,13 +769,18 @@ export function Door({ w = 0.9, h = 2.1, open = 1.4, color = "#3d3029", main = f
   const led = locked ? "#ff4d4d" : "#3ee07a";
   return (
     <group>
-      <B p={[-w / 2 - 0.03, h / 2, 0]} s={[0.06, h, 0.27]} m={frame} />
-      <B p={[w / 2 + 0.03, h / 2, 0]} s={[0.06, h, 0.27]} m={frame} />
-      <B p={[0, h + 0.03, 0]} s={[w + 0.12, 0.06, 0.27]} m={frame} />
+      {!bakedShell && (
+        <>
+          <B p={[-w / 2 - 0.03, h / 2, 0]} s={[0.06, h, 0.27]} m={frame} />
+          <B p={[w / 2 + 0.03, h / 2, 0]} s={[0.06, h, 0.27]} m={frame} />
+          <B p={[0, h + 0.03, 0]} s={[w + 0.12, 0.06, 0.27]} m={frame} />
+        </>
+      )}
       <group ref={anchor} position={[0, 1.1, 0]} />
       <group
         ref={leaf}
         name="door-leaf"
+        userData={DYNAMIC}
         position={[-w / 2, 0, 0.04]}
         rotation={[0, -open, 0]}
         onClick={onTap}
@@ -848,7 +856,7 @@ export function SlidingDoor({ w, h = 2.3 }: { w: number; h?: number }) {
       <B p={[0, h + 0.02, 0]} s={[w, 0.05, 0.1]} m={fr} />
       <B p={[0, 0.015, 0]} s={[w, 0.03, 0.1]} m={fr} />
       <group position={[-w / 4 + 0.02, 0, -0.025]}>{panel}</group>
-      <group ref={slider} position={[w / 4 - 0.02, 0, 0.025]}>
+      <group ref={slider} position={[w / 4 - 0.02, 0, 0.025]} userData={DYNAMIC}>
         {panel}
         <B p={[-pw / 2 + 0.06, 1.05, 0.03]} s={[0.025, 0.35, 0.025]} m={M.chrome()} />
       </group>
@@ -916,6 +924,7 @@ export function Curtains({ w, h = 2.6, color = "#c9b294", cKey }: { w: number; h
         <group key={sd}>
           <mesh
             ref={(el) => void (drapes.current[i] = el)}
+            userData={DYNAMIC}
             geometry={curtainGeo(pw, h)}
             material={m}
             position={[sd * openX, h / 2 + 0.02, 0.13]}

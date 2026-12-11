@@ -134,7 +134,8 @@ function computePlanWalls(t: UnitType, party: { left: boolean; right: boolean })
         if (partySide) kind = "solid";
         if (kind === "window" && b - a < 0.6) kind = "solid";
         const gaps: [number, number][] = [];
-        if (room.id === plan.entry.room && e.axis === "x" && e.nz === 1) {
+        const side = e.axis === "x" ? (e.nz === 1 ? "z0" : "z1") : e.nx === 1 ? "x0" : "x1";
+        if (room.id === plan.entry.room && side === (plan.entry.side ?? "z0")) {
           // the front door, from the common lobby
           kind = "solid";
           const half = Math.min(0.5, (b - a) / 2 - 0.05);
